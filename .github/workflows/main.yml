@@ -35,11 +35,7 @@ jobs:
 
       - name: Configure Android
         run: |
-          sed -i 's/<manifest xmlns:android="http:\/\/://android.com\/apk\/res\/android">/<manifest xmlns:android="http:\/\/://android.com\/apk\/res\/android"><uses-permission android:name="android.permission.INTERNET"\/>/g' android/app/src/main/AndroidManifest.xml
-          sed -i 's/<application/<application android:usesCleartextTraffic="true"/g' android/app/src/main/AndroidManifest.xml
-          sed -i 's/android:label="[^"]*"/android:label="Kirikk Play"/g' android/app/src/main/AndroidManifest.xml
-          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/g' android/app/build.gradle*
-          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 21/g' android/app/build.gradle*
+          python3 -c "import glob, re; p='android/app/src/main/AndroidManifest.xml'; s=open(p).read(); s=s.replace('<application', '<uses-permission android:name=\"android.permission.INTERNET\"/>\n    <application android:usesCleartextTraffic=\"true\"', 1); s=re.sub(r'android:label=\"[^\"]*\"', 'android:label=\"Kirikk Play\"', s); open(p,'w').write(s); [open(g,'w').write(re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 21', re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 21', open(g).read()))) for g in glob.glob('android/app/build.gradle*')]"
 
       - name: Flutter pub get and icon
         run: |
