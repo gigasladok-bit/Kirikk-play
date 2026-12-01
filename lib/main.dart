@@ -125,9 +125,7 @@ class PrefsService {
     await p.setStringList('likedTracks', likedTracksJson);
   }
 
-  static bool isLiked(Track t) {
-    return likedTracksJson.contains(jsonEncode(t.toJson()));
-  }
+  static bool isLiked(Track t) => likedTracksJson.contains(jsonEncode(t.toJson()));
 }
 
 class CacheService {
@@ -135,8 +133,12 @@ class CacheService {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString('cached_tracks');
     if (raw == null) return [];
-    final list = jsonDecode(raw) as List;
-    return list.map((e) => Track.fromJson(e)).toList();
+    try {
+      final list = jsonDecode(raw) as List;
+      return list.map((e) => Track.fromJson(e)).toList();
+    } catch (_) {
+      return [];
+    }
   }
 
   static Future<void> save(List<Track> tracks) async {
@@ -329,7 +331,7 @@ class AudioService extends ChangeNotifier {
 }
 
 // ==========================================
-// UI КОМПОНЕНТЫ И ЖИВОПИСЬ
+// UI КОМПОНЕНТЫ
 // ==========================================
 
 class DotMatrixPainter extends CustomPainter {
@@ -369,7 +371,9 @@ class CustomNickname extends StatelessWidget {
     }
 
     final stickers = ['', '👑', '⚡', '🔥', '💎', '👾', '🎧'];
-    final sticker = PrefsService.stickerStyle > 0 ? stickers[PrefsService.stickerStyle] : '';
+    final sticker = PrefsService.stickerStyle > 0 && PrefsService.stickerStyle < stickers.length 
+        ? stickers[PrefsService.stickerStyle] 
+        : '';
 
     Color textColor = Colors.white;
     if (PrefsService.colorStyle == 0) textColor = kAccent;
@@ -506,13 +510,7 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _idx = 0;
-
-  final List<Widget> _screens = const [
-    HomeScreen(),
-    SearchScreen(),
-    LibraryScreen(),
-    ProfileScreen(),
-  ];
+  final List<Widget> _screens = const [HomeScreen(), SearchScreen(), LibraryScreen(), ProfileScreen()];
 
   @override
   Widget build(BuildContext context) {
@@ -547,10 +545,7 @@ class _MainShellState extends State<MainShell> {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 300),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: active ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
-        ),
+        decoration: BoxDecoration(color: active ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(20)),
         child: Row(
           children: [
             Icon(icon, color: active ? Colors.black : Colors.white54, size: 24),
@@ -577,21 +572,14 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _startWave() async {
     setState(() => _loadingWave = true);
     try {
-      // Логика "Моей волны": берем историю или случайный запрос
-      final baseQuery = PrefsService.searchHistory.isNotEmpty 
-          ? PrefsService.searchHistory[Random().nextInt(PrefsService.searchHistory.length)] 
-          : 'Популярная музыка 2024';
-      
+      final baseQuery = PrefsService.searchHistory.isNotEmpty ? PrefsService.searchHistory[Random().nextInt(PrefsService.searchHistory.length)] : 'Популярная музыка 2024';
       final raw = await yt.search.search('$baseQuery микстейп');
       final tracks = <Track>[];
       for (final v in raw) {
         tracks.add(Track(id: v.id.value, title: v.title, author: v.author));
         if (tracks.length >= 15) break;
       }
-      
-      if (tracks.isNotEmpty) {
-        AudioService.instance.playQueue(tracks, 0);
-      }
+      if (tracks.isNotEmpty) AudioService.instance.playQueue(tracks, 0);
     } catch (e) {
       debugPrint('Wave error: $e');
     } finally {
@@ -608,10 +596,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Positioned(
             top: -100, left: -50, right: -50, height: 400,
             child: Container(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(colors: [kAccentOrange.withOpacity(0.4), Colors.transparent]),
-              ),
+              decoration: BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [kAccentOrange.withOpacity(0.4), Colors.transparent])),
             ),
           ),
           SingleChildScrollView(
@@ -623,28 +608,30 @@ class _HomeScreenState extends State<HomeScreen> {
                 Center(
                   child: Column(
                     children: [
-                      const Text('МОЯ ВОЛНА', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: 4)),
+                      const Text('МОЯ ВОЛНА', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: 4, color: Colors.white)),
                       const SizedBox(height: 8),
                       const Text('Поток по твоим трекам • Без цензуры', style: TextStyle(color: Colors.white54)),
                       const SizedBox(height: 24),
                       ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: kAccent,
-                          foregroundColor: Colors.black,
-                          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-                        ),
-                        icon: _loadingWave 
-                            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2))
-                            : const Icon(Icons.play_arrow),
+                        style: ElevatedButton.styleFrom(backgroundColor: kAccent, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30))),
+                        icon: _loadingWave ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2)) : const Icon(Icons.play_arrow),
                         label: Text(_loadingWave ? 'Загрузка...' : 'Моя волна', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                         onPressed: _loadingWave ? null : _startWave,
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white24), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
+                        icon: const Icon(Icons.settings, size: 16),
+                        label: const Text('Настроить'),
+                        onPressed: () {
+                          showModalBottomSheet(context: context, backgroundColor: kCard, builder: (_) => const _WaveSettingsModal());
+                        },
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 40),
-                const Text('Быстрый доступ', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                const Text('Быстрый доступ', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white)),
                 const SizedBox(height: 16),
                 SizedBox(
                   height: 140,
@@ -676,7 +663,57 @@ class _HomeScreenState extends State<HomeScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Icon(icon, color: color, size: 32),
-          Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(title, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+        ],
+      ),
+    );
+  }
+}
+
+class _WaveSettingsModal extends StatefulWidget {
+  const _WaveSettingsModal();
+  @override
+  State<_WaveSettingsModal> createState() => _WaveSettingsModalState();
+}
+
+class _WaveSettingsModalState extends State<_WaveSettingsModal> {
+  String _mood = 'Любое';
+  String _lang = 'Всё';
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Настроить Мою волну', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 20),
+          const Text('Настроение', style: TextStyle(color: Colors.white54)),
+          Wrap(
+            spacing: 8,
+            children: ['Любое', 'Бодрое', 'Спокойное', 'Грустное'].map((m) => ChoiceChip(
+              label: Text(m), selected: _mood == m, onSelected: (v) => setState(() => _mood = m),
+            )).toList(),
+          ),
+          const SizedBox(height: 20),
+          const Text('Язык', style: TextStyle(color: Colors.white54)),
+          Wrap(
+            spacing: 8,
+            children: ['Всё', 'Русское', 'Зарубежное'].map((l) => ChoiceChip(
+              label: Text(l), selected: _lang == l, onSelected: (v) => setState(() => _lang = l),
+            )).toList(),
+          ),
+          const SizedBox(height: 24),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: kAccent, foregroundColor: Colors.black),
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Применить'),
+            ),
+          )
         ],
       ),
     );
@@ -742,7 +779,6 @@ class _SearchScreenState extends State<SearchScreen> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                // Аватарка с ником и DEV бейджем
                 GestureDetector(
                   onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen())),
                   child: Container(
@@ -782,10 +818,10 @@ class _SearchScreenState extends State<SearchScreen> {
                 ? ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
-                      const Text('История поиска', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                      const Text('История поиска', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
                       ...PrefsService.searchHistory.map((h) => ListTile(
                         leading: const Icon(Icons.history),
-                        title: Text(h),
+                        title: Text(h, style: const TextStyle(color: Colors.white)),
                         trailing: const Icon(Icons.close, size: 18),
                       )),
                     ],
@@ -796,13 +832,10 @@ class _SearchScreenState extends State<SearchScreen> {
                       final t = _results[i];
                       return ListTile(
                         leading: CachedNetworkImage(imageUrl: t.thumbnail, width: 48, height: 48, fit: BoxFit.cover),
-                        title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white)),
                         subtitle: Text(t.author, maxLines: 1, overflow: TextOverflow.ellipsis),
                         onTap: () => AudioService.instance.playQueue(_results, i),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.download, color: kAccent), 
-                          onPressed: () => AudioService.instance.downloadTrack(t)
-                        ),
+                        trailing: IconButton(icon: const Icon(Icons.download, color: kAccent), onPressed: () => AudioService.instance.downloadTrack(t)),
                       );
                     },
                   ),
@@ -830,7 +863,7 @@ class LibraryScreen extends StatelessWidget {
               final t = svc.cachedTracks[i];
               return ListTile(
                 leading: CachedNetworkImage(imageUrl: t.thumbnail, width: 48, height: 48, fit: BoxFit.cover),
-                title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white)),
                 subtitle: Text(t.author),
                 onTap: () => svc.playQueue(svc.cachedTracks, i),
               );
@@ -854,6 +887,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final _passCtrl = TextEditingController();
   final _importCtrl = TextEditingController();
   User? _user;
+  
+  bool _isImporting = false;
+  int _importDone = 0;
+  int _importTotal = 0;
 
   @override
   void initState() {
@@ -925,6 +962,48 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Future<void> _runImport() async {
+    final lines = _importCtrl.text.split('\n');
+    final tracksToSearch = <Track>[];
+    for (var line in lines) {
+      if (line.contains(' - ')) {
+        final parts = line.split(' - ');
+        if (parts.length >= 2) {
+          tracksToSearch.add(Track(id: '', title: parts[1].trim(), author: parts[0].trim()));
+        }
+      }
+    }
+    
+    if (tracksToSearch.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Список пуст или неверный формат')));
+      return;
+    }
+
+    setState(() {
+      _isImporting = true;
+      _importDone = 0;
+      _importTotal = tracksToSearch.length;
+    });
+
+    for (var i = 0; i < tracksToSearch.length; i++) {
+      final t = tracksToSearch[i];
+      try {
+        final raw = await yt.search.search('${t.author} ${t.title} Explicit Original');
+        if (raw.isNotEmpty) {
+          final v = raw.first;
+          final found = Track(id: v.id.value, title: v.title, author: v.author);
+          await AudioService.instance.downloadTrack(found);
+        }
+      } catch (_) {}
+      if (mounted) setState(() => _importDone = i + 1);
+    }
+
+    if (mounted) {
+      setState(() => _isImporting = false);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Импорт завершен!')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDev = PrefsService.isDev;
@@ -974,14 +1053,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(backgroundColor: kAccent, foregroundColor: Colors.black),
             icon: const Icon(Icons.music_note),
+            label: const Text('TuneMyMusic (встроенный)'),
+            onPressed: () async {
+              final res = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const TuneMyMusicScreen()));
+              if (res != null) _importCtrl.text = res;
+            },
+          ),
+          const SizedBox(height: 8),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.white24, foregroundColor: Colors.white),
+            icon: const Icon(Icons.music_note),
             label: const Text('Забрать музыку из ВК'),
             onPressed: () async {
-              final result = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const VKImportScreen()));
-              if (result != null && result.isNotEmpty) {
-                _importCtrl.text = result;
-                setState(() {});
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Треки из ВК импортированы в список!')));
-              }
+              final res = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const VKImportScreen()));
+              if (res != null) _importCtrl.text = res;
             },
           ),
           const SizedBox(height: 8),
@@ -998,12 +1083,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 12),
           TextField(controller: _importCtrl, maxLines: 5, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(hintText: 'Исполнитель - Название', border: OutlineInputBorder())),
           const SizedBox(height: 8),
-          ElevatedButton(
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Импорт запущен')));
-            }, 
-            child: const Text('Начать импорт')
-          ),
+          if (_isImporting) ...[
+            LinearProgressIndicator(value: _importTotal > 0 ? _importDone / _importTotal : 0, color: kAccent),
+            const SizedBox(height: 8),
+            Text('Скачано $_importDone из $_importTotal', style: const TextStyle(color: Colors.white70)),
+          ] else
+            ElevatedButton(
+              onPressed: _runImport, 
+              child: const Text('Начать импорт')
+            ),
         ],
       ),
     );
@@ -1018,8 +1106,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text('DEV НАСТРОЙКИ', style: TextStyle(color: kAccent, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Text('В кэше: ${AudioService.instance.cachedTracks.length} треков', style: const TextStyle(color: Colors.white54, fontSize: 12)),
           const SizedBox(height: 12),
-          const Text('Шрифт ника', style: TextStyle(color: Colors.white54, fontSize: 12)),
+          const Text('Шрифт', style: TextStyle(color: Colors.white54, fontSize: 12)),
           Wrap(
             spacing: 8,
             children: List.generate(5, (i) => ActionChip(
@@ -1031,7 +1121,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             )),
           ),
           const SizedBox(height: 12),
-          const Text('Цвет ника', style: TextStyle(color: Colors.white54, fontSize: 12)),
+          const Text('Цвет', style: TextStyle(color: Colors.white54, fontSize: 12)),
           Wrap(
             spacing: 8,
             children: [
@@ -1191,10 +1281,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
         elevation: 0,
         leading: IconButton(icon: const Icon(Icons.keyboard_arrow_down, size: 32), onPressed: () => Navigator.pop(context)),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.tune),
-            onPressed: () => _showEqualizer(context),
-          )
+          IconButton(icon: const Icon(Icons.tune), onPressed: () => _showEqualizer(context))
         ],
       ),
       body: AnimatedBuilder(
@@ -1205,6 +1292,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
           return Column(
             children: [
               const Spacer(),
+              // КРУПНАЯ ОБЛОЖКА ИЛИ ТЕКСТ
               if (!_showLyrics)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -1221,10 +1309,20 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                   ),
                 ),
               const Spacer(),
+              
+              // ИНФО О ТРЕКЕ
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Row(
                   children: [
+                    if (_showLyrics) // Уменьшенная обложка рядом с текстом
+                      Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: CachedNetworkImage(imageUrl: t.thumbnail, width: 50, height: 50, fit: BoxFit.cover),
+                        ),
+                      ),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1248,19 +1346,18 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                 ),
               ),
               const SizedBox(height: 20),
+              
+              // ПОЛОСА ПЕРЕМОТКИ
               SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  activeTrackColor: kAccent,
-                  inactiveTrackColor: Colors.white12,
-                  thumbColor: kAccent,
-                ),
+                data: SliderTheme.of(context).copyWith(activeTrackColor: kAccent, inactiveTrackColor: Colors.white12, thumbColor: kAccent),
                 child: Slider(
                   value: svc.player.position.inSeconds.toDouble(),
                   max: svc.player.duration?.inSeconds.toDouble() ?? 1.0,
                   onChanged: (v) => svc.seek(Duration(seconds: v.toInt())),
                 ),
               ),
-              const SizedBox(height: 20),
+              
+              // КНОПКИ УПРАВЛЕНИЯ
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
@@ -1275,6 +1372,8 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                 ],
               ),
               const SizedBox(height: 30),
+              
+              // НИЖНЯЯ ПАНЕЛЬ
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
@@ -1300,12 +1399,7 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Эквалайзер доступен только на Android')));
       return;
     }
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: kCard,
-      isScrollControlled: true,
-      builder: (_) => _EqualizerUI(eq: eq),
-    );
+    showModalBottomSheet(context: context, backgroundColor: kCard, isScrollControlled: true, builder: (_) => _EqualizerUI(eq: eq));
   }
 }
 
@@ -1355,8 +1449,7 @@ class _EqualizerUIState extends State<_EqualizerUI> {
             children: [
               const Text('Эквалайзер', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
               Switch(
-                value: _enabled,
-                activeColor: kAccent,
+                value: _enabled, activeColor: kAccent,
                 onChanged: (v) async {
                   setState(() => _enabled = v);
                   try {
@@ -1380,10 +1473,7 @@ class _EqualizerUIState extends State<_EqualizerUI> {
                       child: RotatedBox(
                         quarterTurns: -1,
                         child: Slider(
-                          value: _gains[i],
-                          min: -10,
-                          max: 10,
-                          activeColor: kAccent,
+                          value: _gains[i], min: -10, max: 10, activeColor: kAccent,
                           onChanged: _enabled ? (v) async {
                             setState(() => _gains[i] = v);
                             try {
@@ -1429,7 +1519,6 @@ class _VKImportScreenState extends State<VKImportScreen> {
     _ctrl = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..addJavaScriptChannel('FlutterBridge', onMessageReceived: (msg) {
-        // Парсинг текста из JS: ищем паттерны "Исполнитель - Название"
         final lines = msg.message.split('\n');
         final List<String> tracks = [];
         final reg = RegExp(r'^(.+?)\s*[-–]\s*(.+)$');
@@ -1438,14 +1527,12 @@ class _VKImportScreenState extends State<VKImportScreen> {
           if (match != null) {
             final artist = match.group(1)!.trim();
             final title = match.group(2)!.trim();
-            // Отсеиваем мусор
             if (artist.length > 1 && title.length > 1 && !line.contains('ВКонтакте')) {
               tracks.add('$artist - $title');
             }
           }
         }
-        final result = tracks.toSet().join('\n');
-        Navigator.pop(context, result);
+        Navigator.pop(context, tracks.toSet().join('\n'));
       })
       ..loadRequest(Uri.parse('https://m.vk.com/audio'));
   }
@@ -1459,14 +1546,77 @@ class _VKImportScreenState extends State<VKImportScreen> {
           IconButton(
             icon: const Icon(Icons.download_done, color: kAccent),
             onPressed: () async {
-              await _ctrl.runJavaScript('''
-                var text = document.body.innerText;
-                FlutterBridge.postMessage(text);
-              ''');
+              await _ctrl.runJavaScript('FlutterBridge.postMessage(document.body.innerText);');
             },
           )
         ],
       ),
+      body: WebViewWidget(controller: _ctrl),
+    );
+  }
+}
+
+class TuneMyMusicScreen extends StatefulWidget {
+  const TuneMyMusicScreen({super.key});
+  @override
+  State<TuneMyMusicScreen> createState() => _TuneMyMusicScreenState();
+}
+
+class _TuneMyMusicScreenState extends State<TuneMyMusicScreen> {
+  late final WebViewController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..addJavaScriptChannel('FlutterBridge', onMessageReceived: (msg) {
+        Navigator.pop(context, msg.message);
+      })
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) {
+            _ctrl.runJavaScript('''
+              (function() {
+                if (window.__mmBridgeInstalled) return;
+                window.__mmBridgeInstalled = true;
+                var origCreate = URL.createObjectURL;
+                URL.createObjectURL = function(blob) {
+                  var url = origCreate.call(URL, blob);
+                  var reader = new FileReader();
+                  reader.onload = function() { FlutterBridge.postMessage(String(reader.result)); };
+                  reader.readAsText(blob);
+                  return url;
+                };
+                var origClick = HTMLAnchorElement.prototype.click;
+                HTMLAnchorElement.prototype.click = function() {
+                  var href = this.href || '';
+                  if (href.indexOf('data:') === 0) {
+                    var idx = href.indexOf(',');
+                    if (idx > 0) FlutterBridge.postMessage(decodeURIComponent(href.substring(idx + 1)));
+                  }
+                  return origClick.call(this);
+                };
+              })();
+            ''');
+          },
+          onNavigationRequest: (req) {
+            final url = req.url.toLowerCase();
+            if (url.endsWith('.txt') || url.endsWith('.csv')) {
+              Navigator.pop(context, 'Файл перехвачен по ссылке (требуется ручной импорт)');
+              return NavigationDecision.prevent;
+            }
+            return NavigationDecision.navigate;
+          },
+        ),
+      )
+      ..loadRequest(Uri.parse('https://www.tunemymusic.com/ru/transfer'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('TuneMyMusic')),
       body: WebViewWidget(controller: _ctrl),
     );
   }
