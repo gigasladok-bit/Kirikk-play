@@ -35,18 +35,47 @@ jobs:
           import glob
           import re
 
-          # 1. Меняем имя приложения и добавляем интернет
+          # 1. Настройка AndroidManifest
           p = 'android/app/src/main/AndroidManifest.xml'
           if os.path.exists(p):
               with open(p, 'r') as f:
                   content = f.read()
+              
               content = re.sub(r'android:label="[^"]*"', 'android:label="Kirikk Play"', content, count=1)
+              
+              perms = '''
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.WAKE_LOCK"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+              '''
               if 'android.permission.INTERNET' not in content:
-                  content = re.sub(r'(<manifest[^>]*>)', r'\1\n    <uses-permission android:name="android.permission.INTERNET"/>', content, count=1)
+                  content = re.sub(r'(<manifest[^>]*>)', r'\1' + perms, content, count=1)
+              
+              services = '''
+              <service android:name="com.ryanheise.audioservice.AudioService"
+                  android:foregroundServiceType="mediaPlayback"
+                  android:exported="true" tools:ignore="Instantiatable">
+                  <intent-filter>
+                      <action android:name="android.media.browse.MediaBrowserService" />
+                  </intent-filter>
+              </service>
+              <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
+                  android:exported="true" tools:ignore="Instantiatable">
+                  <intent-filter>
+                      <action android:name="android.intent.action.MEDIA_BUTTON" />
+                  </intent-filter>
+              </receiver>
+              '''
+              if 'com.ryanheise.audioservice.AudioService' not in content:
+                  content = content.replace('</application>', services + '\n</application>')
+                  if 'xmlns:tools' not in content:
+                      content = content.replace('<manifest', '<manifest xmlns:tools="http://schemas.android.com/tools"', 1)
+
               with open(p, 'w') as f:
                   f.write(content)
 
-          # 2. Меняем настройки Gradle (NDK, SDK, и самое главное - applicationId)
+          # 2. Настройка Gradle
           for gf in glob.glob('android/app/build.gradle*'):
               with open(gf, 'r') as f:
                   g = f.read()
@@ -58,7 +87,6 @@ jobs:
               g = g.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 35')
               g = g.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 35')
 
-              # ПРИНУДИТЕЛЬНО меняем ID приложения, чтобы не было конфликта
               g = re.sub(r'applicationId\s+"[^"]*"', 'applicationId "com.kirikk.play"', g)
               g = re.sub(r'applicationId\s*=\s*"[^"]*"', 'applicationId = "com.kirikk.play"', g)
               
