@@ -33,9 +33,9 @@ jobs:
       - name: Create Android platform files
         run: flutter create . --platforms=android --project-name music_app --org com.kirikk.play
 
-      - name: Configure Android
+      - name: Configure AndroidManifest
         run: |
-          python3 -c "import glob, re; p='android/app/src/main/AndroidManifest.xml'; s=open(p).read(); s=s.replace('<application', '<uses-permission android:name=\"android.permission.INTERNET\"/>\n    <application android:usesCleartextTraffic=\"true\"', 1); s=re.sub(r'android:label=\"[^\"]*\"', 'android:label=\"Kirikk Play\"', s); open(p,'w').write(s); [open(g,'w').write(re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 21', re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 21', open(g).read()))) for g in glob.glob('android/app/build.gradle*')]"
+          python3 -c "import re; p='android/app/src/main/AndroidManifest.xml'; s=open(p).read(); s=s.replace('<application', '<uses-permission android:name=\"android.permission.INTERNET\"/>\n    <application android:usesCleartextTraffic=\"true\"', 1); s=re.sub(r'android:label=\"[^\"]*\"', 'android:label=\"Kirikk Play\"', s); open(p,'w').write(s)"
 
       - name: Flutter pub get and icon
         run: |
