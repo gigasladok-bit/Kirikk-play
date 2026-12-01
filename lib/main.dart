@@ -53,18 +53,11 @@ class KirikkPlayApp extends StatelessWidget {
           secondary: kAccentOrange,
           surface: kCard,
         ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: kBg,
-          foregroundColor: Colors.white,
-          elevation: 0,
-        ),
+        appBarTheme: const AppBarTheme(backgroundColor: kBg, foregroundColor: Colors.white, elevation: 0),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
           fillColor: kCard,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide.none,
-          ),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
         ),
       ),
       home: const MainShell(),
@@ -79,22 +72,11 @@ class Track {
   final String? localPath;
   String? streamUrl;
 
-  Track({
-    required this.id,
-    required this.title,
-    required this.author,
-    this.localPath,
-    this.streamUrl,
-  });
+  Track({required this.id, required this.title, required this.author, this.localPath, this.streamUrl});
 
   String get thumbnail => 'https://youtube.com';
 
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'title': title,
-        'author': author,
-        'localPath': localPath,
-      };
+  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'author': author, 'localPath': localPath};
 
   factory Track.fromJson(Map<String, dynamic> j) => Track(
         id: j['id'] as String,
@@ -138,12 +120,7 @@ class PrefsService {
     await p.setBool('isDev', v);
   }
 
-  static Future<void> saveProfile({
-    String? name,
-    int? f,
-    int? c,
-    int? s,
-  }) async {
+  static Future<void> saveProfile({String? name, int? f, int? c, int? s}) async {
     final p = await SharedPreferences.getInstance();
     if (name != null) {
       nickname = name.isEmpty ? 'Kirikk' : name;
@@ -208,39 +185,15 @@ class PrefsService {
     }
     switch (isDev ? fontStyle : 0) {
       case 1:
-        return TextStyle(
-          fontFamily: 'monospace',
-          fontWeight: FontWeight.bold,
-          fontSize: size,
-          color: textColor,
-        );
+        return TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.bold, fontSize: size, color: textColor);
       case 2:
-        return TextStyle(
-          fontFamily: 'serif',
-          fontWeight: FontWeight.w900,
-          fontSize: size,
-          color: textColor,
-        );
+        return TextStyle(fontFamily: 'serif', fontWeight: FontWeight.w900, fontSize: size, color: textColor);
       case 3:
-        return TextStyle(
-          fontStyle: FontStyle.italic,
-          fontWeight: FontWeight.bold,
-          fontSize: size,
-          color: textColor,
-        );
+        return TextStyle(fontStyle: FontStyle.italic, fontWeight: FontWeight.bold, fontSize: size, color: textColor);
       case 4:
-        return TextStyle(
-          letterSpacing: 3.0,
-          fontWeight: FontWeight.w800,
-          fontSize: size,
-          color: textColor,
-        );
+        return TextStyle(letterSpacing: 3.0, fontWeight: FontWeight.w800, fontSize: size, color: textColor);
       default:
-        return TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: size,
-          color: textColor,
-        );
+        return TextStyle(fontWeight: FontWeight.bold, fontSize: size, color: textColor);
     }
   }
 }
@@ -329,3 +282,268 @@ class CacheService {
   static Future<void> removeCached(Track t) async {
     if (t.localPath != null) {
       final f = File(t.localPath!);
+      if (await f.exists()) await f.delete();
+    }
+    cached.removeWhere((e) => e.id == t.id);
+    await _persist();
+  }
+}
+
+class SupaService {
+  static SupabaseClient get c => Supabase.instance.client;
+  static User? get user => c.auth.currentUser;
+
+  static Future<void> saveTrack(Track t) async {
+    if (user == null) return;
+    try { class MainShell extends StatefulWidget {
+  const MainShell({super.key});
+  @override
+  State<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends State<MainShell> {
+  int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    AudioService.instance.addListener(_onAudioUpdate);
+  }
+
+  void _onAudioUpdate() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    AudioService.instance.removeListener(_onAudioUpdate);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [
+      HomeTab(onOpenCache: () => setState(() => _tab = 2)),
+      const SearchTab(),
+      const LibraryTab(),
+      const ProfileImportTab(),
+    ];
+
+    return Scaffold(
+      body: SafeArea(child: pages[_tab]),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (AudioService.instance.current != null) const FloatingMiniPlayer(),
+          Container(
+            color: kBg,
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _navItem(0, Icons.home_rounded),
+                _navItem(1, Icons.search_rounded),
+                _navItem(2, Icons.library_music_rounded),
+                _navItem(3, Icons.person_rounded),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _navItem(int idx, IconData icon) {
+    final active = _tab == idx;
+    return GestureDetector(
+      onTap: () => setState(() => _tab = idx),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: EdgeInsets.symmetric(horizontal: active ? 22 : 14, vertical: 8),
+        decoration: BoxDecoration(color: active ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(24)),
+        child: Icon(icon, color: active ? Colors.black : Colors.white70, size: 24),
+      ),
+    );
+  }
+}
+
+class DotMatrixPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = Colors.white.withOpacity(0.06);
+    const step = 12.0;
+    for (double x = 6; x < size.width; x += step) {
+      for (double y = 6; y < size.height; y += step) {
+        canvas.drawCircle(Offset(x, y), 1.4, paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class HomeTab extends StatefulWidget {
+  final VoidCallback onOpenCache;
+  const HomeTab({super.key, required this.onOpenCache});
+  @override
+  State<HomeTab> createState() => _HomeTabState();
+}
+
+class _HomeTabState extends State<HomeTab> {
+  bool _waveLoading = false;
+
+  Future<void> _launchWave() async {
+    setState(() => _waveLoading = true);
+    await AudioService.instance.startMyWave();
+    if (mounted) setState(() => _waveLoading = false);
+  }
+
+  void _openWaveSettings() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: kCard,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) {
+          final moods = ['Любое', 'Бодрое', 'Спокойное', 'Грустное'];
+          final langs = ['Всё', 'Русское', 'Зарубежное'];
+          return Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Настройка Моей волны', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 14),
+                const Text('Настроение', style: TextStyle(color: Colors.white70)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: moods
+                      .map((m) => ChoiceChip(
+                            label: Text(m),
+                            selected: PrefsService.waveMood == m,
+                            selectedColor: kAccent,
+                            labelStyle: TextStyle(color: PrefsService.waveMood == m ? Colors.black : Colors.white, fontWeight: FontWeight.bold),
+                            onSelected: (_) async {
+                              PrefsService.waveMood = m;
+                              await PrefsService.saveSettings();
+                              setModal(() {});
+                              setState(() {});
+                            },
+                          ))
+                      .toList(),
+                ),
+                const SizedBox(height: 14),
+                const Text('Язык треков', style: TextStyle(color: Colors.white70)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: langs
+                      .map((l) => ChoiceChip(
+                            label: Text(l),
+                            selected: PrefsService.waveLang == l,
+                            selectedColor: kAccent,
+                            labelStyle: TextStyle(color: PrefsService.waveLang == l ? Colors.black : Colors.white, fontWeight: FontWeight.bold),
+                            onSelected: (_) async {
+                              PrefsService.waveLang = l;
+                              await PrefsService.saveSettings();
+                              setModal(() {});
+                              setState(() {});
+                            },
+                          ))
+                      .toList(),
+                ),
+                const SizedBox(height: 16),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final seedLabel = PrefsService.likedArtists.isNotEmpty
+        ? 'По следам ${PrefsService.likedArtists.take(2).join(', ')}'
+        : 'Настроение: ${PrefsService.waveMood} • ${PrefsService.uncensored ? "Без цензуры" : "Все"}';
+
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            height: 310,
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: Alignment.topCenter,
+                radius: 1.15,
+                colors: [kAccentOrange.withOpacity(0.45), kAccent.withOpacity(0.18), kBg],
+              ),
+            ),
+            child: CustomPaint(
+              painter: DotMatrixPainter(),
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Text('Kirikk Play', style: PrefsService.getNicknameStyle(size: 18)),
+                            if (PrefsService.isDev) ...[
+                              const SizedBox(width: 6),
+                              Text(PrefsService.stickers[PrefsService.stickerStyle], style: const TextStyle(fontSize: 16)),
+                            ]
+                          ],
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(12)),
+                          child: Text(
+                            PrefsService.uncensored ? '18+ БЕЗ ЦЕНЗУРЫ' : 'CLEAN',
+                            style: const TextStyle(color: kAccent, fontSize: 11, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Spacer(),
+                    GestureDetector(
+                      onTap: _waveLoading ? null : _launchWave,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 52,
+                            height: 52,
+                            decoration: const BoxDecoration(color: kAccent, shape: BoxShape.circle),
+                            child: _waveLoading
+                                ? const Padding(
+                                    padding: EdgeInsets.all(14),
+                                    child: CircularProgressIndicator(color: Colors.black, strokeWidth: 3),
+                                  )
+                                : const Icon(Icons.play_arrow_rounded, color: Colors.black, size: 34),
+                          ),
+                          const SizedBox(width: 12),
+                          const Text('Моя волна', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(seedLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                    const SizedBox(height: 16),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.white12,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                      ),
+                      onPressed: _openWaveSettings,
+                      icon: const Icon(Icons.tune_rounded, size: 18),
