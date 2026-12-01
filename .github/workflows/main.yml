@@ -25,22 +25,51 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Generate Icon
-        run: |
-          pip install pillow
-          python3 -c "from PIL import Image, ImageDraw; img = Image.new('RGB', (1024, 1024), (16, 16, 16)); d = ImageDraw.Draw(img); d.rounded_rectangle([80, 80, 944, 944], radius=220, fill=(255, 175, 0)); pat = ['11000011','11000110','11001100','11011000','11110000','11110000','11011000','11001100','11000110','11000011']; [d.ellipse([320+c*48-15, 280+r*48-15, 320+c*48+15, 280+r*48+15], fill=(255,255,255)) for r, row in enumerate(pat) for c, ch in enumerate(row) if ch=='1']; img.save('icon.png')"
-
       - name: Create Android platform files
-        run: flutter create . --platforms=android --project-name music_app --org com.kirikk.play
+        run: flutter create . --platforms=android --project-name music_app --org com.example
 
-      - name: Configure AndroidManifest
+      - name: Patch AndroidManifest and Gradle
         run: |
-          python3 -c "import re; p='android/app/src/main/AndroidManifest.xml'; s=open(p).read(); s=s.replace('<application', '<uses-permission android:name=\"android.permission.INTERNET\"/>\n    <application android:usesCleartextTraffic=\"true\"', 1); s=re.sub(r'android:label=\"[^\"]*\"', 'android:label=\"Kirikk Play\"', s); open(p,'w').write(s)"
+          python3 - <<'EOF'
+          import os
+          import glob
+          import re
 
-      - name: Flutter pub get and icon
-        run: |
-          flutter pub get
-          dart run flutter_launcher_icons
+          # 1) Настройка AndroidManifest (Имя приложения и Интернет)
+          p = 'android/app/src/main/AndroidManifest.xml'
+          if os.path.exists(p):
+              with open(p, 'r') as f:
+                  content = f.read()
+              content = re.sub(r'android:label="[^"]*"', 'android:label="kirikk play"', content, count=1)
+              if 'android.permission.INTERNET' not in content:
+                  content = re.sub(r'(<manifest[^>]*>)', r'\1\n    <uses-permission android:name="android.permission.INTERNET"/>', content, count=1)
+              with open(p, 'w') as f:
+                  f.write(content)
+
+          # 2) Настройка Gradle (NDK и compileSdk) - ищем и build.gradle, и build.gradle.kts
+          for gf in glob.glob('android/app/build.gradle*'):
+              with open(gf, 'r') as f:
+                  g = f.read()
+              
+              # Добавляем версию NDK, которую требуют плагины
+              if 'ndkVersion' not in g:
+                  if 'android {' in g:
+                      g = g.replace('android {', 'android {\n    ndkVersion = "27.0.12077973"')
+              
+              # Меняем compileSdk на 34 (поддерживает и Groovy, и Kotlin DSL)
+              g = g.replace('compileSdk flutter.compileSdkVersion', 'compileSdk = 34')
+              g = g.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 34')
+              g = g.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 34')
+              
+              with open(gf, 'w') as f:
+                  f.write(g)
+          EOF
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Clean
+        run: flutter clean
 
       - name: Build release APK
         run: flutter build apk --release
@@ -48,6 +77,6 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-release
+          name: kirikk-play-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
