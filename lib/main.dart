@@ -1,3 +1,228 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:audio_session/audio_session.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:youtube_explode_dart/youtube_explode_dart.dart';
+
+const Color kBg = Color(0xFF101010);
+const Color kCard = Color(0xFF1C1C1E);
+const Color kNavBg = Color(0xFF222224);
+const Color kAccent = Color(0xFFFFCC00);
+const Color kAccentOrange = Color(0xFFFF7A00);
+
+const String kSupabaseUrl = 'https://supabase.co';
+const String kSupabaseKey = 'sb_publishable_Yf-AIZ7tSuMLQkDPBdIpHw_kZf71mph';
+
+final YoutubeExplode yt = YoutubeExplode();
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await JustAudioBackground.init(
+    androidNotificationChannelId: 'com.kirikk.play.channel.audio',
+    androidNotificationChannelName: 'Kirikk Play',
+    androidNotificationOngoing: true,
+  );
+  await Supabase.initialize(url: kSupabaseUrl, anonKey: kSupabaseKey);
+  await PrefsService.load();
+  await AudioService.instance.init();
+  runApp(const KirikkPlayApp());
+}
+
+class Track {
+  final String id;
+  final String title;
+  final String author;
+  final String? localPath;
+  String? streamUrl;
+
+  Track({required this.id, required this.title, required this.author, this.localPath, this.streamUrl});
+
+  String get thumbnail => 'https://youtube.com';
+
+  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'author': author, 'localPath': localPath};
+
+  factory Track.fromJson(Map<String, dynamic> j) => Track(
+        id: j['id'] as String,
+        title: j['title'] as String,
+        author: j['author'] as String,
+        localPath: j['localPath'] as String?,
+      );
+}
+
+class PrefsService {
+  static List<String> searchHistory = [];
+  static List<String> likedTracksJson = [];
+
+  static Future<void> load() async {
+    final p = await SharedPreferences.getInstance();
+    searchHistory = p.getStringList('searchHistory') ?? [];
+    likedTracksJson = p.getStringList('likedTracks') ?? [];
+  }
+
+  static Future<void> addHistory(String q) async {
+    if (q.isEmpty) return;
+    searchHistory.remove(q);
+    searchHistory.insert(0, q);
+    if (searchHistory.length > 10) searchHistory.removeLast();
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList('searchHistory', searchHistory);
+  }
+
+  static Future<void> toggleLike(Track t) async {
+    final p = await SharedPreferences.getInstance();
+    final jsonStr = jsonEncode(t.toJson());
+    if (likedTracksJson.contains(jsonStr)) {
+      likedTracksJson.remove(jsonStr);
+    } else {
+      likedTracksJson.add(jsonStr);
+    }
+    await p.setStringList('likedTracks', likedTracksJson);
+  }
+
+  static bool isLiked(Track t) => likedTracksJson.contains(jsonEncode(t.toJson()));
+}
+// --- ШАПКА 1 ---
+class CacheService {
+  static Future<List<Track>> load() async {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString('cached_tracks');
+    if (raw == null) return [];
+    try {
+      final list = jsonDecode(raw) as List;
+      return list.map((e) => Track.fromJson(e)).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> save(List<Track> tracks) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString('cached_tracks', jsonEncode(tracks.map((e) => e.toJson()).toList()));
+  }
+
+  static Future<Track> download(Track t, String url, Function(double) onProgress) async {
+    final dir = await getApplicationDocumentsDirectory();
+    final f = File('${dir.path}/music_${t.id}.m4a');
+    final client = http.Client();
+    try {
+      final req = http.Request('GET', Uri.parse(url));
+      req.headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+      final resp = await client.send(req);
+      final total = resp.contentLength ?? 1;
+      var recv = 0;
+      final sink = f.openWrite();
+      await for (final chunk in resp.stream) {
+        sink.add(chunk);
+        recv += chunk.length;
+        onProgress(recv / total);
+      }
+      await sink.close();
+      return Track(id: t.id, title: t.title, author: t.author, localPath: f.path);
+    } finally {
+      client.close();
+    }
+  }
+}
+
+class SupaService {
+  static SupabaseClient get c => Supabase.instance.client;
+  static User? get user => c.auth.currentUser;
+
+  static Future<void> saveTrack(Track t) async {
+    if (user == null) return;
+    try {
+      await c.from('user_tracks').upsert({
+        'user_id': user!.id,
+        'track_id': t.id,
+        'title': t.title,
+        'author': t.author,
+      });
+    } catch (_) {}
+  }
+
+  static Future<List<Track>> loadTracks() async {
+    if (user == null) return [];
+    final data = await c.from('user_tracks').select().eq('user_id', user!.id);
+    return (data as List).map((e) => Track(id: e['track_id'], title: e['title'], author: e['author'])).toList();
+  }
+}
+
+class AudioService extends ChangeNotifier {
+  static final AudioService instance = AudioService._();
+  AudioService._();
+
+  final AudioPlayer player = AudioPlayer();
+  List<Track> queue = [];
+  int currentIndex = -1;
+  bool isShuffle = false;
+  final Set<String> downloading = {};
+  List<Track> cachedTracks = [];
+
+  Track? get current => (currentIndex >= 0 && currentIndex < queue.length) ? queue[currentIndex] : null;
+
+  Future<void> init() async {
+    final session = await AudioSession.instance;
+    await session.configure(const AudioSessionConfiguration.music());
+    cachedTracks = await CacheService.load();
+
+    player.playerStateStream.listen((state) {
+      if (state.processingState == ProcessingState.completed) next();
+      notifyListeners();
+    });
+    player.currentIndexStream.listen((idx) {
+      if (idx != null && queue.isNotEmpty && queue.length - idx <= 2) _fetchRelated();
+      notifyListeners();
+    });
+    player.positionStream.listen((_) => notifyListeners());
+  }
+
+  Future<void> playQueue(List<Track> tracks, int index) async {
+    if (tracks.isEmpty) return;
+    queue = List.from(tracks);
+    currentIndex = index;
+    await _playCurrent();
+    notifyListeners();
+  }
+
+  Future<void> _playCurrent() async {
+    final t = current;
+    if (t == null) return;
+    try {
+      await player.stop();
+      if (t.localPath != null && File(t.localPath!).existsSync()) {
+        await player.setAudioSource(AudioSource.file(
+          t.localPath!,
+          tag: MediaItem(id: t.id, album: 'Kirikk Play', title: t.title, artUri: Uri.parse(t.thumbnail)),
+        ));
+      } else {
+        if (t.streamUrl == null) {
+          final manifest = await yt.videos.streamsClient.getManifest(t.id);
+          t.streamUrl = manifest.audioOnly.withHighestBitrate().url.toString();
+        }
+        await player.setAudioSource(AudioSource.uri(
+          Uri.parse(t.streamUrl!),
+          headers: {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'},
+          tag: MediaItem(id: t.id, album: 'Kirikk Play', title: t.title, artUri: Uri.parse(t.thumbnail)),
+        ));
+      }
+      player.play();
+    } catch (e) {
+      debugPrint('PLAY ERROR: $e');
+    }
+  }
+
 Future<void> toggle() async {
     if (player.playing) {
       await player.pause();
