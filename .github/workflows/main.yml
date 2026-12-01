@@ -46,20 +46,18 @@ jobs:
               with open(p, 'w') as f:
                   f.write(content)
 
-          # 2) Настройка Gradle (NDK и compileSdk) - ищем и build.gradle, и build.gradle.kts
+          # 2) Настройка Gradle (NDK и compileSdk 35)
           for gf in glob.glob('android/app/build.gradle*'):
               with open(gf, 'r') as f:
                   g = f.read()
               
-              # Добавляем версию NDK, которую требуют плагины
-              if 'ndkVersion' not in g:
-                  if 'android {' in g:
-                      g = g.replace('android {', 'android {\n    ndkVersion = "27.0.12077973"')
+              if 'ndkVersion' not in g and 'android {' in g:
+                  g = g.replace('android {', 'android {\n    ndkVersion = "27.0.12077973"')
               
-              # Меняем compileSdk на 34 (поддерживает и Groovy, и Kotlin DSL)
-              g = g.replace('compileSdk flutter.compileSdkVersion', 'compileSdk = 34')
-              g = g.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 34')
-              g = g.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 34')
+              # Меняем compileSdk на 35
+              g = g.replace('compileSdk flutter.compileSdkVersion', 'compileSdk = 35')
+              g = g.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 35')
+              g = g.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 35')
               
               with open(gf, 'w') as f:
                   f.write(g)
@@ -67,9 +65,6 @@ jobs:
 
       - name: Flutter pub get
         run: flutter pub get
-
-      - name: Clean
-        run: flutter clean
 
       - name: Build release APK
         run: flutter build apk --release
