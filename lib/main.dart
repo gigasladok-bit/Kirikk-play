@@ -3,12 +3,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:audio_session/audio_session.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 const Color kBg = Color(0xFF101010);
@@ -17,16 +22,29 @@ const Color kNavBg = Color(0xFF222224);
 const Color kAccent = Color(0xFFFFCC00);
 const Color kAccentOrange = Color(0xFFFF7A00);
 
+const String kSupabaseUrl = 'https://ysiwwrzopslwjfkxfwif.supabase.co';
+const String kSupabaseKey = 'sb_publishable_Yf-AIZ7tSuMLQkDPBdIpHw_kZf71mph';
+
 final YoutubeExplode yt = YoutubeExplode();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  
+  // Инициализация фонового режима
+  await JustAudioBackground.init(
+    androidNotificationChannelId: 'com.kirikk.play.channel.audio',
+    androidNotificationChannelName: 'Kirikk Play',
+    androidNotificationOngoing: true,
+  );
+
+  await Supabase.initialize(url: kSupabaseUrl, anonKey: kSupabaseKey);
+  await PrefsService.load();
   await AudioService.instance.init();
   runApp(const KirikkPlayApp());
 }
 
 // ==========================================
-// МОДЕЛИ И СЕРВИСЫ
+// СЕРВИСЫ И МОДЕЛИ
 // ==========================================
 
 class Track {
@@ -63,10 +81,12 @@ class Track {
 
 class PrefsService {
   static List<String> searchHistory = [];
+  static List<String> likedTracksJson = [];
 
   static Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     searchHistory = p.getStringList('searchHistory') ?? [];
+    likedTracksJson = p.getStringList('likedTracks') ?? [];
   }
 
   static Future<void> addHistory(String q) async {
@@ -77,6 +97,19 @@ class PrefsService {
     final p = await SharedPreferences.getInstance();
     await p.setStringList('searchHistory', searchHistory);
   }
+
+  static Future<void> toggleLike(Track t) async {
+    final p = await SharedPreferences.getInstance();
+    final jsonStr = jsonEncode(t.toJson());
+    if (likedTracksJson.contains(jsonStr)) {
+      likedTracksJson.remove(jsonStr);
+    } else {
+      likedTracksJson.add(jsonStr);
+    }
+    await p.setStringList('likedTracks', likedTracksJson);
+  }
+
+  static bool isLiked(Track t) => likedTracksJson.contains(jsonEncode(t.toJson()));
 }
 
 class CacheService {
@@ -103,7 +136,7 @@ class CacheService {
     final client = http.Client();
     try {
       final req = http.Request('GET', Uri.parse(url));
-      req.headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
+      req.headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
       final resp = await client.send(req);
       final total = resp.contentLength ?? 1;
       var recv = 0;
@@ -121,6 +154,33 @@ class CacheService {
   }
 }
 
+class SupaService {
+  static SupabaseClient get c => Supabase.instance.client;
+  static User? get user => c.auth.currentUser;
+
+  static Future<void> saveTrack(Track t) async {
+    if (user == null) return;
+    try {
+      await c.from('user_tracks').upsert({
+        'user_id': user!.id,
+        'track_id': t.id,
+        'title': t.title,
+        'author': t.author,
+      });
+    } catch (_) {}
+  }
+
+  static Future<List<Track>> loadTracks() async {
+    if (user == null) return [];
+    final data = await c.from('user_tracks').select().eq('user_id', user!.id);
+    return (data as List).map((e) => Track(
+      id: e['track_id'],
+      title: e['title'],
+      author: e['author'],
+    )).toList();
+  }
+}
+
 class AudioService extends ChangeNotifier {
   static final AudioService instance = AudioService._();
   AudioService._();
@@ -135,11 +195,16 @@ class AudioService extends ChangeNotifier {
   Track? get current => (currentIndex >= 0 && currentIndex < queue.length) ? queue[currentIndex] : null;
 
   Future<void> init() async {
-    await PrefsService.load();
+    final session = await AudioSession.instance;
+    await session.configure(const AudioSessionConfiguration.music());
     cachedTracks = await CacheService.load();
 
     player.playerStateStream.listen((state) {
       if (state.processingState == ProcessingState.completed) next();
+      notifyListeners();
+    });
+    player.currentIndexStream.listen((idx) {
+      if (idx != null && queue.isNotEmpty && queue.length - idx <= 2) _fetchRelated();
       notifyListeners();
     });
     player.positionStream.listen((_) => notifyListeners());
@@ -159,7 +224,15 @@ class AudioService extends ChangeNotifier {
     try {
       await player.stop();
       if (t.localPath != null && File(t.localPath!).existsSync()) {
-        await player.setFilePath(t.localPath!);
+        await player.setAudioSource(AudioSource.file(
+          t.localPath!,
+          tag: MediaItem(
+            id: t.id,
+            album: 'Kirikk Play',
+            title: t.title,
+            artUri: Uri.parse(t.thumbnail),
+          ),
+        ));
       } else {
         if (t.streamUrl == null) {
           final manifest = await yt.videos.streamsClient.getManifest(t.id);
@@ -167,7 +240,13 @@ class AudioService extends ChangeNotifier {
         }
         await player.setAudioSource(AudioSource.uri(
           Uri.parse(t.streamUrl!),
-          headers: {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'},
+          headers: {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'},
+          tag: MediaItem(
+            id: t.id,
+            album: 'Kirikk Play',
+            title: t.title,
+            artUri: Uri.parse(t.thumbnail),
+          ),
         ));
       }
       player.play();
@@ -211,12 +290,28 @@ class AudioService extends ChangeNotifier {
       final saved = await CacheService.download(t, url, (_) {});
       cachedTracks.insert(0, saved);
       await CacheService.save(cachedTracks);
+      await SupaService.saveTrack(t);
     } catch (e) {
       debugPrint('Download Error: $e');
     } finally {
       downloading.remove(t.id);
       notifyListeners();
     }
+  }
+
+  Future<void> _fetchRelated() async {
+    if (queue.isEmpty) return;
+    final lastTrack = queue.last;
+    try {
+      final related = await yt.videos.getRelatedVideos(lastTrack.id);
+      final newTracks = related.take(5).map((v) => Track(
+        id: v.id.value,
+        title: v.title,
+        author: v.author,
+      )).toList();
+      queue.addAll(newTracks);
+      notifyListeners();
+    } catch (_) {}
   }
 }
 
@@ -333,7 +428,7 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _idx = 0;
-  final List<Widget> _screens = const [HomeScreen(), SearchScreen(), LibraryScreen()];
+  final List<Widget> _screens = const [HomeScreen(), SearchScreen(), LibraryScreen(), ProfileScreen()];
 
   @override
   Widget build(BuildContext context) {
@@ -349,10 +444,7 @@ class _MainShellState extends State<MainShell> {
             const MiniPlayer(),
             Container(
               margin: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(
-                color: kNavBg,
-                borderRadius: BorderRadius.circular(30),
-              ),
+              decoration: BoxDecoration(color: kNavBg, borderRadius: BorderRadius.circular(30)),
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -360,6 +452,7 @@ class _MainShellState extends State<MainShell> {
                   _navItem(0, Icons.home_outlined, Icons.home),
                   _navItem(1, Icons.search, Icons.search),
                   _navItem(2, Icons.library_music_outlined, Icons.library_music),
+                  _navItem(3, Icons.person_outline, Icons.person),
                 ],
               ),
             ),
@@ -376,15 +469,8 @@ class _MainShellState extends State<MainShell> {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 250),
         padding: EdgeInsets.symmetric(horizontal: active ? 20 : 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: active ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(24),
-        ),
-        child: Icon(
-          active ? activeIcon : icon,
-          color: active ? Colors.black : Colors.white70,
-          size: 26,
-        ),
+        decoration: BoxDecoration(color: active ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(24)),
+        child: Icon(active ? activeIcon : icon, color: active ? Colors.black : Colors.white70, size: 26),
       ),
     );
   }
@@ -617,7 +703,10 @@ class _SearchScreenState extends State<SearchScreen> {
                     itemBuilder: (_, i) {
                       final t = _results[i];
                       return ListTile(
-                        leading: CachedNetworkImage(imageUrl: t.thumbnail, width: 50, height: 50, fit: BoxFit.cover),
+                        leading: ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: CachedNetworkImage(imageUrl: t.thumbnail, width: 50, height: 50, fit: BoxFit.cover),
+                        ),
                         title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white)),
                         subtitle: Text(t.author, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54)),
                         onTap: () => AudioService.instance.playQueue(_results, i),
@@ -663,7 +752,10 @@ class LibraryScreen extends StatelessWidget {
                       itemBuilder: (_, i) {
                         final t = svc.cachedTracks[i];
                         return ListTile(
-                          leading: CachedNetworkImage(imageUrl: t.thumbnail, width: 50, height: 50, fit: BoxFit.cover),
+                          leading: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: CachedNetworkImage(imageUrl: t.thumbnail, width: 50, height: 50, fit: BoxFit.cover),
+                          ),
                           title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white)),
                           subtitle: Text(t.author, style: const TextStyle(color: Colors.white54)),
                           onTap: () => svc.playQueue(svc.cachedTracks, i),
@@ -674,6 +766,270 @@ class LibraryScreen extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class ProfileScreen extends StatefulWidget {
+  const ProfileScreen({super.key});
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  final _emailCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
+  final _importCtrl = TextEditingController();
+  User? _user;
+  
+  bool _isImporting = false;
+  int _importDone = 0;
+  int _importTotal = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _user = SupaService.user;
+    Supabase.instance.client.auth.onAuthStateChange.listen((data) {
+      if (mounted) setState(() => _user = data.session?.user);
+    });
+  }
+
+  Future<void> _signIn() async {
+    try {
+      await Supabase.instance.client.auth.signInWithPassword(email: _emailCtrl.text.trim(), password: _passCtrl.text);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+    }
+  }
+
+  Future<void> _signUp() async {
+    try {
+      await Supabase.instance.client.auth.signUp(email: _emailCtrl.text.trim(), password: _passCtrl.text);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Проверьте почту')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
+    }
+  }
+
+  Future<void> _runImport() async {
+    final lines = _importCtrl.text.split('\n');
+    final tracksToSearch = <Track>[];
+    for (var line in lines) {
+      if (line.contains(' - ')) {
+        final parts = line.split(' - ');
+        if (parts.length >= 2) {
+          tracksToSearch.add(Track(id: '', title: parts[1].trim(), author: parts[0].trim()));
+        }
+      }
+    }
+    
+    if (tracksToSearch.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Список пуст или неверный формат')));
+      return;
+    }
+
+    setState(() {
+      _isImporting = true;
+      _importDone = 0;
+      _importTotal = tracksToSearch.length;
+    });
+
+    for (var i = 0; i < tracksToSearch.length; i++) {
+      final t = tracksToSearch[i];
+      try {
+        final raw = await yt.search.search('${t.author} ${t.title} Explicit Original');
+        if (raw.isNotEmpty) {
+          final v = raw.first;
+          final found = Track(id: v.id.value, title: v.title, author: v.author);
+          await AudioService.instance.downloadTrack(found);
+        }
+      } catch (_) {}
+      if (mounted) setState(() => _importDone = i + 1);
+    }
+
+    if (mounted) {
+      setState(() => _isImporting = false);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Импорт завершен!')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text('Профиль', style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.white)),
+          const SizedBox(height: 24),
+          if (_user == null) ...[
+            TextField(controller: _emailCtrl, decoration: InputDecoration(hintText: 'Email', filled: true, fillColor: kCard, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none)), style: const TextStyle(color: Colors.white)),
+            const SizedBox(height: 8),
+            TextField(controller: _passCtrl, obscureText: true, decoration: InputDecoration(hintText: 'Пароль', filled: true, fillColor: kCard, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none)), style: const TextStyle(color: Colors.white)),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: kAccent, foregroundColor: Colors.black), onPressed: _signIn, child: const Text('Войти'))),
+                const SizedBox(width: 8),
+                Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(foregroundColor: Colors.white), onPressed: _signUp, child: const Text('Регистрация'))),
+              ],
+            ),
+          ] else ...[
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(16)),
+              child: Column(
+                children: [
+                  Text('Вы вошли как\n${_user!.email}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 16)),
+                  const SizedBox(height: 12),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(backgroundColor: kAccent, foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 44)),
+                    onPressed: () async {
+                      final t = await SupaService.loadTracks();
+                      if (!mounted) return;
+                      _importCtrl.text = t.map((e) => '${e.author} - ${e.title}').join('\n');
+                    }, 
+                    child: const Text('Восстановить из облака')
+                  ),
+                  TextButton(onPressed: () => Supabase.instance.client.auth.signOut(), child: const Text('Выйти', style: TextStyle(color: Colors.redAccent))),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 24),
+          const Text('Импорт музыки', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white)),
+          const SizedBox(height: 12),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(backgroundColor: kAccent, foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)),
+            icon: const Icon(Icons.music_note),
+            label: const Text('TuneMyMusic (встроенный)'),
+            onPressed: () async {
+              final res = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const TuneMyMusicScreen()));
+              if (res != null) _importCtrl.text = res;
+            },
+          ),
+          const SizedBox(height: 8),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(backgroundColor: kCard, foregroundColor: Colors.white, minimumSize: const Size(double.infinity, 48)),
+            icon: const Icon(Icons.music_note),
+            label: const Text('Забрать из ВК'),
+            onPressed: () async {
+              final res = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const VKImportScreen()));
+              if (res != null) _importCtrl.text = res;
+            },
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 48), foregroundColor: Colors.white),
+            icon: const Icon(Icons.file_open),
+            label: const Text('Загрузить файл .txt / .csv'),
+            onPressed: () async {
+              final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['txt', 'csv']);
+              if (r != null && r.files.first.path != null) {
+                _importCtrl.text = await File(r.files.first.path!).readAsString();
+              }
+            },
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _importCtrl, 
+            maxLines: 5, 
+            style: const TextStyle(color: Colors.white), 
+            decoration: InputDecoration(
+              hintText: 'Исполнитель - Название', 
+              filled: true,
+              fillColor: kCard,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+              hintStyle: const TextStyle(color: Colors.white54)
+            )
+          ),
+          const SizedBox(height: 12),
+          if (_isImporting) ...[
+            LinearProgressIndicator(value: _importTotal > 0 ? _importDone / _importTotal : 0, color: kAccent),
+            const SizedBox(height: 8),
+            Text('Скачано $_importDone из $_importTotal', style: const TextStyle(color: Colors.white70)),
+          ] else
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: kAccent, foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 48)),
+              onPressed: _runImport, 
+              child: const Text('Начать импорт')
+            ),
+            const SizedBox(height: 100), 
+        ],
+      ),
+    );
+  }
+}
+
+class ArtistScreen extends StatefulWidget {
+  final String author;
+  const ArtistScreen({super.key, required this.author});
+  @override
+  State<ArtistScreen> createState() => _ArtistScreenState();
+}
+
+class _ArtistScreenState extends State<ArtistScreen> {
+  List<Track> _tracks = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTop();
+  }
+
+  Future<void> _loadTop() async {
+    try {
+      final raw = await yt.search.search('${widget.author} top tracks');
+      final list = <Track>[];
+      for (final v in raw) {
+        list.add(Track(id: v.id.value, title: v.title, author: v.author));
+        if (list.length >= 10) break;
+      }
+      setState(() => _tracks = list);
+    } catch (_) {} finally {
+      setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0),
+      body: Column(
+        children: [
+          const Center(child: CircleAvatar(radius: 60, backgroundColor: kCard, child: Icon(Icons.person, size: 60, color: Colors.white54))),
+          const SizedBox(height: 16),
+          Text(widget.author, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.white)),
+          const SizedBox(height: 16),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: kAccent, foregroundColor: Colors.black, shape: const StadiumBorder()),
+            onPressed: () {
+              if (_tracks.isNotEmpty) AudioService.instance.playQueue(_tracks, 0);
+            },
+            child: const Text('▶ Слушать популярное'),
+          ),
+          const SizedBox(height: 20),
+          Expanded(
+            child: _loading 
+              ? const Center(child: CircularProgressIndicator(color: kAccent))
+              : ListView.builder(
+                  itemCount: _tracks.length,
+                  itemBuilder: (_, i) {
+                    final t = _tracks[i];
+                    return ListTile(
+                      leading: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: CachedNetworkImage(imageUrl: t.thumbnail, width: 50, height: 50, fit: BoxFit.cover),
+                      ),
+                      title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white)),
+                      onTap: () => AudioService.instance.playQueue(_tracks, i),
+                    );
+                  },
+                ),
+          )
+        ],
       ),
     );
   }
@@ -793,10 +1149,25 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(t.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
-                            Text(t.author, style: const TextStyle(color: Colors.white70, fontSize: 16)),
+                            GestureDetector(
+                              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ArtistScreen(author: t.author))),
+                              child: Text(t.author, style: const TextStyle(color: Colors.white70, fontSize: 16)),
+                            ),
                           ],
                         ),
                       ),
+                      Column(
+                        children: [
+                          IconButton(
+                            icon: Icon(PrefsService.isLiked(t) ? Icons.favorite : Icons.favorite_border, color: Colors.white), 
+                            onPressed: () {
+                              PrefsService.toggleLike(t);
+                              setState(() {});
+                            }
+                          ),
+                          const Text('86', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                        ],
+                      )
                     ],
                   ),
                 ),
@@ -897,5 +1268,123 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
     final min = d.inMinutes;
     final sec = d.inSeconds.remainder(60);
     return '$min:${sec.toString().padLeft(2, '0')}';
+  }
+}
+
+class VKImportScreen extends StatefulWidget {
+  const VKImportScreen({super.key});
+  @override
+  State<VKImportScreen> createState() => _VKImportScreenState();
+}
+
+class _VKImportScreenState extends State<VKImportScreen> {
+  late final WebViewController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..addJavaScriptChannel('FlutterBridge', onMessageReceived: (msg) {
+        final lines = msg.message.split('\n');
+        final List<String> tracks = [];
+        final reg = RegExp(r'^(.+?)\s*[-–]\s*(.+)$');
+        for (var line in lines) {
+          final match = reg.firstMatch(line.trim());
+          if (match != null) {
+            final artist = match.group(1)!.trim();
+            final title = match.group(2)!.trim();
+            if (artist.length > 1 && title.length > 1 && !line.contains('ВКонтакте')) {
+              tracks.add('$artist - $title');
+            }
+          }
+        }
+        Navigator.pop(context, tracks.toSet().join('\n'));
+      })
+      ..loadRequest(Uri.parse('https://m.vk.com/audio'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Музыка ВКонтакте'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.download_done, color: kAccent),
+            onPressed: () async {
+              await _ctrl.runJavaScript('FlutterBridge.postMessage(document.body.innerText);');
+            },
+          )
+        ],
+      ),
+      body: WebViewWidget(controller: _ctrl),
+    );
+  }
+}
+
+class TuneMyMusicScreen extends StatefulWidget {
+  const TuneMyMusicScreen({super.key});
+  @override
+  State<TuneMyMusicScreen> createState() => _TuneMyMusicScreenState();
+}
+
+class _TuneMyMusicScreenState extends State<TuneMyMusicScreen> {
+  late final WebViewController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..addJavaScriptChannel('FlutterBridge', onMessageReceived: (msg) {
+        Navigator.pop(context, msg.message);
+      })
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) {
+            _ctrl.runJavaScript('''
+              (function() {
+                if (window.__mmBridgeInstalled) return;
+                window.__mmBridgeInstalled = true;
+                var origCreate = URL.createObjectURL;
+                URL.createObjectURL = function(blob) {
+                  var url = origCreate.call(URL, blob);
+                  var reader = new FileReader();
+                  reader.onload = function() { FlutterBridge.postMessage(String(reader.result)); };
+                  reader.readAsText(blob);
+                  return url;
+                };
+                var origClick = HTMLAnchorElement.prototype.click;
+                HTMLAnchorElement.prototype.click = function() {
+                  var href = this.href || '';
+                  if (href.indexOf('data:') === 0) {
+                    var idx = href.indexOf(',');
+                    if (idx > 0) FlutterBridge.postMessage(decodeURIComponent(href.substring(idx + 1)));
+                  }
+                  return origClick.call(this);
+                };
+              })();
+            ''');
+          },
+          onNavigationRequest: (req) {
+            final url = req.url.toLowerCase();
+            if (url.endsWith('.txt') || url.endsWith('.csv')) {
+              Navigator.pop(context, 'Файл перехвачен по ссылке (требуется ручной импорт)');
+              return NavigationDecision.prevent;
+            }
+            return NavigationDecision.navigate;
+          },
+        ),
+      )
+      ..loadRequest(Uri.parse('https://www.tunemymusic.com/ru/transfer'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('TuneMyMusic')),
+      body: WebViewWidget(controller: _ctrl),
+    );
   }
 }
