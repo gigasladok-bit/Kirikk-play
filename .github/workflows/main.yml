@@ -35,7 +35,7 @@ jobs:
           import glob
           import re
 
-          # 1) Настройка AndroidManifest (Имя приложения и Интернет)
+          # 1) Настройка AndroidManifest
           p = 'android/app/src/main/AndroidManifest.xml'
           if os.path.exists(p):
               with open(p, 'r') as f:
@@ -46,7 +46,7 @@ jobs:
               with open(p, 'w') as f:
                   f.write(content)
 
-          # 2) Настройка Gradle (NDK и compileSdk 35)
+          # 2) Настройка Gradle для Android 16 (API 36)
           for gf in glob.glob('android/app/build.gradle*'):
               with open(gf, 'r') as f:
                   g = f.read()
@@ -54,10 +54,17 @@ jobs:
               if 'ndkVersion' not in g and 'android {' in g:
                   g = g.replace('android {', 'android {\n    ndkVersion = "27.0.12077973"')
               
-              # Меняем compileSdk на 35
-              g = g.replace('compileSdk flutter.compileSdkVersion', 'compileSdk = 35')
-              g = g.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 35')
-              g = g.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 35')
+              # Обновляем compileSdk и targetSdk до 36
+              g = g.replace('compileSdk flutter.compileSdkVersion', 'compileSdk = 36')
+              g = g.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36')
+              g = g.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 36')
+              
+              g = g.replace('targetSdkVersion flutter.targetSdkVersion', 'targetSdkVersion 36')
+              g = g.replace('targetSdkVersion = flutter.targetSdkVersion', 'targetSdkVersion = 36')
+
+              # Включаем поддержку 16 KB page sizes
+              if 'useLegacyPackaging' not in g and 'packagingOptions {' in g:
+                  g = g.replace('packagingOptions {', 'packagingOptions {\n        jniLibs {\n            useLegacyPackaging true\n        }')
               
               with open(gf, 'w') as f:
                   f.write(g)
