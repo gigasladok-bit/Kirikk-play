@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:ui';
 
 import 'package:audio_session/audio_session.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -1142,206 +1141,186 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
           if (t == null) return const SizedBox();
           
           final maxVal = svc.player.duration?.inSeconds.toDouble() ?? 1.0;
+          // ТОЧНОЕ ИСПРАВЛЕНИЕ ТИПА: приводим к double
           final curVal = svc.player.position.inSeconds.toDouble().clamp(0.0, maxVal).toDouble();
 
-          return Stack(
-            children: [
-              if (_showLyrics)
-                Positioned.fill(
-                  child: CachedNetworkImage(
-                    imageUrl: t.thumbnail,
-                    fit: BoxFit.cover,
-                    imageBuilder: (context, imageProvider) => Container(
-                      decoration: BoxDecoration(
-                        image: DecorationImage(image: imageProvider, fit: BoxFit.cover),
+          return SafeArea(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Row(
+                    children: [
+                      IconButton(icon: const Icon(Icons.keyboard_arrow_down, size: 32, color: Colors.white), onPressed: () => Navigator.pop(context)),
+                      const Spacer(),
+                      Column(
+                        children: [
+                          const Text('Играет из плейлиста', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                          Text(_showLyrics ? 'Текст песни' : 'WHO A SOS?', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
+                        ],
                       ),
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10), 
-                        child: Container(color: Colors.black.withOpacity(0.5)),
+                      const Spacer(),
+                      IconButton(icon: const Icon(Icons.more_horiz, color: Colors.white), onPressed: () {}),
+                    ],
+                  ),
+                ),
+                
+                const Spacer(),
+                
+                if (!_showLyrics)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: AspectRatio(
+                      aspectRatio: 1,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(16),
+                        child: CachedNetworkImage(imageUrl: t.thumbnail, fit: BoxFit.cover),
+                      ),
+                    ),
+                  )
+                else
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(horizontal: 32),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 20),
+                          Text(_lyrics, style: const TextStyle(fontSize: 24, height: 1.4, color: Colors.white, fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 100),
+                        ],
                       ),
                     ),
                   ),
-                ),
-              
-              SafeArea(
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      child: Row(
-                        children: [
-                          IconButton(icon: const Icon(Icons.keyboard_arrow_down, size: 32, color: Colors.white), onPressed: () => Navigator.pop(context)),
-                          const Spacer(),
-                          Column(
-                            children: [
-                              const Text('Играет из плейлиста', style: TextStyle(color: Colors.white54, fontSize: 12)),
-                              Text(_showLyrics ? 'Текст песни' : 'WHO A SOS?', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
-                            ],
-                          ),
-                          const Spacer(),
-                          IconButton(icon: const Icon(Icons.more_horiz, color: Colors.white), onPressed: () {}),
-                        ],
-                      ),
-                    ),
-                    
-                    const Spacer(),
-                    
-                    if (!_showLyrics)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: AspectRatio(
-                          aspectRatio: 1,
+                
+                const Spacer(),
+                
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Row(
+                    children: [
+                      if (_showLyrics)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 12),
                           child: ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            child: CachedNetworkImage(imageUrl: t.thumbnail, fit: BoxFit.cover),
+                            borderRadius: BorderRadius.circular(8),
+                            child: CachedNetworkImage(imageUrl: t.thumbnail, width: 50, height: 50, fit: BoxFit.cover),
                           ),
                         ),
-                      )
-                    else
                       Expanded(
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.symmetric(horizontal: 32),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const SizedBox(height: 20),
-                              Text(_lyrics, style: const TextStyle(fontSize: 24, height: 1.4, color: Colors.white, fontWeight: FontWeight.bold)),
-                              const SizedBox(height: 100),
-                            ],
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(t.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
+                            GestureDetector(
+                              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ArtistScreen(author: t.author))),
+                              child: Text(t.author, style: const TextStyle(color: Colors.white70, fontSize: 16)),
+                            ),
+                          ],
                         ),
                       ),
-                    
-                    const Spacer(),
-                    
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: Row(
+                      Column(
                         children: [
-                          if (_showLyrics)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 12),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: CachedNetworkImage(imageUrl: t.thumbnail, width: 50, height: 50, fit: BoxFit.cover),
-                              ),
-                            ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(t.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
-                                GestureDetector(
-                                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ArtistScreen(author: t.author))),
-                                  child: Text(t.author, style: const TextStyle(color: Colors.white70, fontSize: 16)),
-                                ),
-                              ],
-                            ),
+                          IconButton(
+                            icon: Icon(PrefsService.isLiked(t) ? Icons.favorite : Icons.favorite_border, color: Colors.white), 
+                            onPressed: () {
+                              PrefsService.toggleLike(t);
+                              setState(() {});
+                            }
                           ),
-                          Column(
-                            children: [
-                              IconButton(
-                                icon: Icon(PrefsService.isLiked(t) ? Icons.favorite : Icons.favorite_border, color: Colors.white), 
-                                onPressed: () {
-                                  PrefsService.toggleLike(t);
-                                  setState(() {});
-                                }
-                              ),
-                              const Text('86', style: TextStyle(color: Colors.white54, fontSize: 12)),
-                            ],
-                          )
+                          const Text('86', style: TextStyle(color: Colors.white54, fontSize: 12)),
                         ],
-                      ),
+                      )
+                    ],
+                  ),
+                ),
+                
+                const SizedBox(height: 20),
+                SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    activeTrackColor: Colors.white, 
+                    inactiveTrackColor: Colors.white24, 
+                    thumbColor: Colors.white,
+                    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                    trackHeight: 4,
+                  ),
+                  child: Slider(
+                    value: curVal,
+                    max: maxVal,
+                    onChanged: (v) => svc.seek(Duration(seconds: v.toInt())),
+                  ),
+                ),
+                
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(_formatDuration(svc.player.position), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                      Text(_formatDuration(svc.player.duration ?? Duration.zero), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                    ],
+                  ),
+                ),
+                
+                const SizedBox(height: 10),
+                
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    IconButton(icon: const Icon(Icons.shuffle), color: Colors.white54, onPressed: () { setState(() { svc.isShuffle = !svc.isShuffle; }); }),
+                    IconButton(icon: const Icon(Icons.skip_previous, size: 40, color: Colors.white), onPressed: svc.prev),
+                    Container(
+                      decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.transparent),
+                      child: IconButton(icon: Icon(svc.player.playing ? Icons.pause : Icons.play_arrow, size: 64, color: Colors.white), onPressed: svc.toggle),
                     ),
-                    
-                    const SizedBox(height: 20),
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        activeTrackColor: Colors.white, 
-                        inactiveTrackColor: Colors.white24, 
-                        thumbColor: Colors.white,
-                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                        trackHeight: 4,
-                      ),
-                      child: Slider(
-                        value: curVal,
-                        max: maxVal,
-                        onChanged: (v) => svc.seek(Duration(seconds: v.toInt())),
-                      ),
-                    ),
-                    
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(_formatDuration(svc.player.position), style: const TextStyle(color: Colors.white54, fontSize: 12)),
-                          Text(_formatDuration(svc.player.duration ?? Duration.zero), style: const TextStyle(color: Colors.white54, fontSize: 12)),
-                        ],
-                      ),
-                    ),
-                    
-                    const SizedBox(height: 10),
-                    
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        IconButton(icon: const Icon(Icons.shuffle), color: Colors.white54, onPressed: () { setState(() { svc.isShuffle = !svc.isShuffle; }); }),
-                        IconButton(icon: const Icon(Icons.skip_previous, size: 40, color: Colors.white), onPressed: svc.prev),
-                        Container(
-                          decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.transparent),
-                          child: IconButton(icon: Icon(svc.player.playing ? Icons.pause : Icons.play_arrow, size: 64, color: Colors.white), onPressed: svc.toggle),
-                        ),
-                        IconButton(icon: const Icon(Icons.skip_next, size: 40, color: Colors.white), onPressed: svc.next),
-                        IconButton(icon: const Icon(Icons.repeat), color: Colors.white54, onPressed: () {}),
-                      ],
-                    ),
-                    
-                    const SizedBox(height: 20),
-                    
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                            decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(12)),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.tune, color: Colors.white54, size: 20),
-                                const SizedBox(width: 8),
-                                const Icon(Icons.list, color: Colors.white54, size: 20),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                            decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(12)),
-                            child: Row(
-                              children: [
-                                GestureDetector(
-                                  onTap: () => setState(() => _showLyrics = !_showLyrics),
-                                  child: Icon(_showLyrics ? Icons.image : Icons.text_fields, color: Colors.white, size: 20),
-                                ),
-                                const SizedBox(width: 16),
-                                GestureDetector(
-                                  onTap: () => svc.downloadTrack(t),
-                                  child: const Icon(Icons.download, color: Colors.white, size: 20),
-                                ),
-                                const SizedBox(width: 16),
-                                const Icon(Icons.queue_music, color: Colors.white54, size: 20),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 10),
+                    IconButton(icon: const Icon(Icons.skip_next, size: 40, color: Colors.white), onPressed: svc.next),
+                    IconButton(icon: const Icon(Icons.repeat), color: Colors.white54, onPressed: () {}),
                   ],
                 ),
-              ),
-            ],
+                
+                const SizedBox(height: 20),
+                
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(12)),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.tune, color: Colors.white54, size: 20),
+                            const SizedBox(width: 8),
+                            const Icon(Icons.list, color: Colors.white54, size: 20),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(12)),
+                        child: Row(
+                          children: [
+                            GestureDetector(
+                              onTap: () => setState(() => _showLyrics = !_showLyrics),
+                              child: Icon(_showLyrics ? Icons.image : Icons.text_fields, color: Colors.white, size: 20),
+                            ),
+                            const SizedBox(width: 16),
+                            GestureDetector(
+                              onTap: () => svc.downloadTrack(t),
+                              child: const Icon(Icons.download, color: Colors.white, size: 20),
+                            ),
+                            const SizedBox(width: 16),
+                            const Icon(Icons.queue_music, color: Colors.white54, size: 20),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+            ),
           );
         },
       ),
