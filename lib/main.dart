@@ -475,7 +475,8 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
 }
-// --- КОНЕЦ ЧАСТИ 1 --- class SearchScreen extends StatefulWidget {
+// --- КОНЕЦ ЧАСТИ 1 --- 
+class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
   @override
   State<SearchScreen> createState() => _SearchScreenState();
