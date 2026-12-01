@@ -9,7 +9,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_android/just_audio_android.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -205,7 +204,6 @@ class AudioService extends ChangeNotifier {
   List<Track> queue = [];
   int currentIndex = -1;
   bool isShuffle = false;
-  AndroidEqualizer? equalizer;
   final Set<String> downloading = {};
   List<Track> cachedTracks = [];
 
@@ -214,12 +212,6 @@ class AudioService extends ChangeNotifier {
   Future<void> init() async {
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
-
-    if (player is AndroidAudioPlayer) {
-      final androidPlayer = player as AndroidAudioPlayer;
-      equalizer = AndroidEqualizer();
-      await androidPlayer.setEqualizer(equalizer!);
-    }
 
     cachedTracks = await CacheService.load();
 
@@ -1280,9 +1272,6 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(icon: const Icon(Icons.keyboard_arrow_down, size: 32), onPressed: () => Navigator.pop(context)),
-        actions: [
-          IconButton(icon: const Icon(Icons.tune), onPressed: () => _showEqualizer(context))
-        ],
       ),
       body: AnimatedBuilder(
         animation: svc,
@@ -1292,7 +1281,6 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
           return Column(
             children: [
               const Spacer(),
-              // КРУПНАЯ ОБЛОЖКА ИЛИ ТЕКСТ
               if (!_showLyrics)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -1309,13 +1297,11 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                   ),
                 ),
               const Spacer(),
-              
-              // ИНФО О ТРЕКЕ
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Row(
                   children: [
-                    if (_showLyrics) // Уменьшенная обложка рядом с текстом
+                    if (_showLyrics)
                       Padding(
                         padding: const EdgeInsets.only(right: 12),
                         child: ClipRRect(
@@ -1346,8 +1332,6 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                 ),
               ),
               const SizedBox(height: 20),
-              
-              // ПОЛОСА ПЕРЕМОТКИ
               SliderTheme(
                 data: SliderTheme.of(context).copyWith(activeTrackColor: kAccent, inactiveTrackColor: Colors.white12, thumbColor: kAccent),
                 child: Slider(
@@ -1356,8 +1340,6 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                   onChanged: (v) => svc.seek(Duration(seconds: v.toInt())),
                 ),
               ),
-              
-              // КНОПКИ УПРАВЛЕНИЯ
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
@@ -1372,8 +1354,6 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                 ],
               ),
               const SizedBox(height: 30),
-              
-              // НИЖНЯЯ ПАНЕЛЬ
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
@@ -1389,116 +1369,6 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
             ],
           );
         },
-      ),
-    );
-  }
-
-  void _showEqualizer(BuildContext context) {
-    final eq = AudioService.instance.equalizer;
-    if (eq == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Эквалайзер доступен только на Android')));
-      return;
-    }
-    showModalBottomSheet(context: context, backgroundColor: kCard, isScrollControlled: true, builder: (_) => _EqualizerUI(eq: eq));
-  }
-}
-
-class _EqualizerUI extends StatefulWidget {
-  final AndroidEqualizer eq;
-  const _EqualizerUI({required this.eq});
-  @override
-  State<_EqualizerUI> createState() => _EqualizerUIState();
-}
-
-class _EqualizerUIState extends State<_EqualizerUI> {
-  bool _enabled = false;
-  List<double> _gains = [0, 0, 0, 0, 0];
-
-  @override
-  void initState() {
-    super.initState();
-    _loadPreset('Обычный');
-  }
-
-  Future<void> _loadPreset(String preset) async {
-    switch (preset) {
-      case 'Супер Бас': _gains = [6.0, 4.0, 0.0, -2.0, -4.0]; break;
-      case 'Рок': _gains = [4.0, 2.0, -2.0, 2.0, 4.0]; break;
-      case 'Поп': _gains = [-2.0, 0.0, 2.0, 4.0, 2.0]; break;
-      case 'Вокал': _gains = [-4.0, 0.0, 4.0, 2.0, 0.0]; break;
-      default: _gains = [0.0, 0.0, 0.0, 0.0, 0.0];
-    }
-    setState(() {});
-    try {
-      final params = await widget.eq.parameters;
-      for (var i = 0; i < params.bands.length && i < _gains.length; i++) {
-        await params.bands[i].setGain(_gains[i]);
-      }
-    } catch (_) {}
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      height: 400,
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Эквалайзер', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-              Switch(
-                value: _enabled, activeColor: kAccent,
-                onChanged: (v) async {
-                  setState(() => _enabled = v);
-                  try {
-                    final params = await widget.eq.parameters;
-                    await params.setEnabled(v);
-                  } catch (_) {}
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Expanded(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: List.generate(5, (i) {
-                final labels = ['60Hz', '230Hz', '910Hz', '3kHz', '14kHz'];
-                return Column(
-                  children: [
-                    Text('${_gains[i].toInt()}dB', style: const TextStyle(color: kAccent, fontSize: 12)),
-                    Expanded(
-                      child: RotatedBox(
-                        quarterTurns: -1,
-                        child: Slider(
-                          value: _gains[i], min: -10, max: 10, activeColor: kAccent,
-                          onChanged: _enabled ? (v) async {
-                            setState(() => _gains[i] = v);
-                            try {
-                              final params = await widget.eq.parameters;
-                              await params.bands[i].setGain(v);
-                            } catch (_) {}
-                          } : null,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(labels[i], style: const TextStyle(color: Colors.white54, fontSize: 10)),
-                  ],
-                );
-              }),
-            ),
-          ),
-          Wrap(
-            spacing: 8,
-            children: ['Обычный', 'Супер Бас', 'Рок', 'Поп', 'Вокал'].map((p) => ActionChip(
-              label: Text(p),
-              onPressed: _enabled ? () => _loadPreset(p) : null,
-            )).toList(),
-          ),
-        ],
       ),
     );
   }
