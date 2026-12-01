@@ -2,16 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:ui' as ui;
 
 import 'package:audio_session/audio_session.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_android/just_audio_android.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -24,7 +22,7 @@ const Color kMiniPlayer = Color(0xFF222224);
 const Color kAccent = Color(0xFFFFCC00);
 const Color kAccentOrange = Color(0xFFFF7A00);
 
-const String kSupabaseUrl = 'https://ysiwwrzopslwjfkxfwif.supabase.co';
+const String kSupabaseUrl = 'https://supabase.co';
 const String kSupabaseKey = 'sb_publishable_Yf-AIZ7tSuMLQkDPBdIpHw_kZf71mph';
 
 final YoutubeExplode yt = YoutubeExplode();
@@ -32,14 +30,47 @@ final YoutubeExplode yt = YoutubeExplode();
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(url: kSupabaseUrl, anonKey: kSupabaseKey);
-  await AudioService.instance.init();
   await PrefsService.load();
+  await CacheService.init();
+  await AudioService.instance.init();
   runApp(const KirikkPlayApp());
 }
 
-// ==========================================
-// СЕРВИСЫ И МОДЕЛИ
-// ==========================================
+class KirikkPlayApp extends StatelessWidget {
+  const KirikkPlayApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Kirikk Play',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: kBg,
+        primaryColor: kAccent,
+        colorScheme: const ColorScheme.dark(
+          primary: kAccent,
+          secondary: kAccentOrange,
+          surface: kCard,
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: kBg,
+          foregroundColor: Colors.white,
+          elevation: 0,
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: kCard,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide.none,
+          ),
+        ),
+      ),
+      home: const MainShell(),
+    );
+  }
+}
 
 class Track {
   final String id;
@@ -56,7 +87,7 @@ class Track {
     this.streamUrl,
   });
 
-  String get thumbnail => 'https://img.youtube.com/vi/$id/hqdefault.jpg';
+  String get thumbnail => 'https://youtube.com';
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -67,26 +98,38 @@ class Track {
 
   factory Track.fromJson(Map<String, dynamic> j) => Track(
         id: j['id'] as String,
-        title: j['title'] as String,
-        author: j['author'] as String,
+        title: (j['title'] as String?) ?? 'Без названия',
+        author: (j['author'] as String?) ?? 'Неизвестный артист',
         localPath: j['localPath'] as String?,
       );
 }
 
 class PrefsService {
   static bool isDev = false;
+  static String nickname = 'Kirikk';
   static int fontStyle = 0;
   static int colorStyle = 0;
   static int stickerStyle = 0;
+  static bool uncensored = true;
+  static String waveMood = 'Любое';
+  static String waveLang = 'Всё';
   static List<String> searchHistory = [];
+  static List<String> likedArtists = [];
+
+  static const List<String> stickers = ['👑', '⚡', '🔥', '💎', '👾', '🎧'];
 
   static Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     isDev = p.getBool('isDev') ?? false;
+    nickname = p.getString('nickname') ?? 'Kirikk';
     fontStyle = p.getInt('fontStyle') ?? 0;
     colorStyle = p.getInt('colorStyle') ?? 0;
     stickerStyle = p.getInt('stickerStyle') ?? 0;
+    uncensored = p.getBool('uncensored') ?? true;
+    waveMood = p.getString('waveMood') ?? 'Любое';
+    waveLang = p.getString('waveLang') ?? 'Всё';
     searchHistory = p.getStringList('searchHistory') ?? [];
+    likedArtists = p.getStringList('likedArtists') ?? [];
   }
 
   static Future<void> saveDev(bool v) async {
@@ -95,21 +138,44 @@ class PrefsService {
     await p.setBool('isDev', v);
   }
 
-  static Future<void> saveCustom(int f, int c, int s) async {
-    fontStyle = f;
-    colorStyle = c;
-    stickerStyle = s;
+  static Future<void> saveProfile({
+    String? name,
+    int? f,
+    int? c,
+    int? s,
+  }) async {
     final p = await SharedPreferences.getInstance();
-    await p.setInt('fontStyle', f);
-    await p.setInt('colorStyle', c);
-    await p.setInt('stickerStyle', s);
+    if (name != null) {
+      nickname = name.isEmpty ? 'Kirikk' : name;
+      await p.setString('nickname', nickname);
+    }
+    if (f != null) {
+      fontStyle = f;
+      await p.setInt('fontStyle', f);
+    }
+    if (c != null) {
+      colorStyle = c;
+      await p.setInt('colorStyle', c);
+    }
+    if (s != null) {
+      stickerStyle = s;
+      await p.setInt('stickerStyle', s);
+    }
+  }
+
+  static Future<void> saveSettings() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool('uncensored', uncensored);
+    await p.setString('waveMood', waveMood);
+    await p.setString('waveLang', waveLang);
+    await p.setStringList('likedArtists', likedArtists);
   }
 
   static Future<void> addHistory(String q) async {
-    if (q.isEmpty) return;
-    searchHistory.remove(q);
-    searchHistory.insert(0, q);
-    if (searchHistory.length > 10) searchHistory.removeLast();
+    if (q.trim().isEmpty) return;
+    searchHistory.remove(q.trim());
+    searchHistory.insert(0, q.trim());
+    if (searchHistory.length > 12) searchHistory.removeLast();
     final p = await SharedPreferences.getInstance();
     await p.setStringList('searchHistory', searchHistory);
   }
@@ -119,1108 +185,421 @@ class PrefsService {
     final p = await SharedPreferences.getInstance();
     await p.remove('searchHistory');
   }
+
+  static TextStyle getNicknameStyle({double size = 20}) {
+    Color textColor = Colors.white;
+    if (isDev) {
+      switch (colorStyle) {
+        case 0:
+          textColor = kAccent;
+          break;
+        case 1:
+          textColor = const Color(0xFF1DB954);
+          break;
+        case 2:
+          textColor = const Color(0xFF00E5FF);
+          break;
+        case 3:
+          textColor = const Color(0xFFFF3B30);
+          break;
+        default:
+          textColor = kAccent;
+      }
+    }
+    switch (isDev ? fontStyle : 0) {
+      case 1:
+        return TextStyle(
+          fontFamily: 'monospace',
+          fontWeight: FontWeight.bold,
+          fontSize: size,
+          color: textColor,
+        );
+      case 2:
+        return TextStyle(
+          fontFamily: 'serif',
+          fontWeight: FontWeight.w900,
+          fontSize: size,
+          color: textColor,
+        );
+      case 3:
+        return TextStyle(
+          fontStyle: FontStyle.italic,
+          fontWeight: FontWeight.bold,
+          fontSize: size,
+          color: textColor,
+        );
+      case 4:
+        return TextStyle(
+          letterSpacing: 3.0,
+          fontWeight: FontWeight.w800,
+          fontSize: size,
+          color: textColor,
+        );
+      default:
+        return TextStyle(
+          fontWeight: FontWeight.bold,
+          fontSize: size,
+          color: textColor,
+        );
+    }
+  }
 }
 
 class CacheService {
-  static Future<List<Track>> load() async {
+  static List<Track> cached = [];
+  static List<Track> liked = [];
+  static List<Track> recent = [];
+  static final Set<String> downloading = {};
+
+  static Future<void> init() async {
     final p = await SharedPreferences.getInstance();
-    final raw = p.getString('cached_tracks');
-    if (raw == null) return [];
-    final list = jsonDecode(raw) as List;
-    return list.map((e) => Track.fromJson(e)).toList();
+    cached = _decodeList(p.getString('cached_tracks'))
+        .where((t) => t.localPath != null && File(t.localPath!).existsSync())
+        .toList();
+    liked = _decodeList(p.getString('liked_tracks'));
+    recent = _decodeList(p.getString('recent_tracks'));
   }
 
-  static Future<void> save(List<Track> tracks) async {
+  static List<Track> _decodeList(String? raw) {
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List;
+      return list.map((e) => Track.fromJson(Map<String, dynamic>.from(e))).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> _persist() async {
     final p = await SharedPreferences.getInstance();
-    await p.setString('cached_tracks', jsonEncode(tracks.map((e) => e.toJson()).toList()));
+    await p.setString('cached_tracks', jsonEncode(cached.map((e) => e.toJson()).toList()));
+    await p.setString('liked_tracks', jsonEncode(liked.map((e) => e.toJson()).toList()));
+    await p.setString('recent_tracks', jsonEncode(recent.map((e) => e.toJson()).toList()));
   }
 
-  static Future<Track> download(Track t, String url, Function(double) onProgress) async {
-    final dir = await getApplicationDocumentsDirectory();
-    final f = File('${dir.path}/music_${t.id}.m4a');
-    final client = http.Client();
-    final req = http.Request('GET', Uri.parse(url));
-    final resp = await client.send(req);
-    final total = resp.contentLength ?? 1;
-    var recv = 0;
-    final sink = f.openWrite();
-    await for (final chunk in resp.stream) {
-      sink.add(chunk);
-      recv += chunk.length;
-      onProgress(recv / total);
-    }
-    await sink.close();
-    client.close();
-    return Track(id: t.id, title: t.title, author: t.author, localPath: f.path);
-  }
-}
-
-class SupaService {
-  static SupabaseClient get c => Supabase.instance.client;
-  static User? get user => c.auth.currentUser;
-
-  static Future<void> saveTrack(Track t) async {
-    if (user == null) return;
-    try {
-      await c.from('user_tracks').upsert({
-        'user_id': user!.id,
-        'track_id': t.id,
-        'title': t.title,
-        'author': t.author,
-      });
-    } catch (_) {}
+  static Future<void> addRecent(Track t) async {
+    recent.removeWhere((e) => e.id == t.id);
+    recent.insert(0, t);
+    if (recent.length > 15) recent.removeLast();
+    await _persist();
   }
 
-  static Future<List<Track>> loadTracks() async {
-    if (user == null) return [];
-    final data = await c.from('user_tracks').select().eq('user_id', user!.id);
-    return (data as List).map((e) => Track(
-      id: e['track_id'],
-      title: e['title'],
-      author: e['author'],
-    )).toList();
-  }
-}
-
-class AudioService extends ChangeNotifier {
-  static final AudioService instance = AudioService._();
-  AudioService._();
-
-  final AudioPlayer player = AudioPlayer();
-  List<Track> queue = [];
-  int currentIndex = -1;
-  bool isDevModeActive = false;
-  AndroidEqualizer? equalizer;
-
-  Track? get current => (currentIndex >= 0 && currentIndex < queue.length) ? queue[currentIndex] : null;
-
-  Future<void> init() async {
-    final session = await AudioSession.instance;
-    await session.configure(const AudioSessionConfiguration.music());
-
-    if (player is AndroidAudioPlayer) {
-      final androidPlayer = player as AndroidAudioPlayer;
-      equalizer = AndroidEqualizer();
-      await androidPlayer.setEqualizer(equalizer!);
-    }
-
-    player.playerStateStream.listen((state) {
-      if (state.processingState == ProcessingState.completed) {
-        next();
-      }
-      notifyListeners();
-    });
-
-    player.currentIndexStream.listen((idx) {
-      if (idx != null && queue.isNotEmpty && queue.length - idx <= 2) {
-        _fetchRelated();
-      }
-      notifyListeners();
-    });
-    player.positionStream.listen((_) => notifyListeners());
-  }
-
-  Future<void> playQueue(List<Track> tracks, int index) async {
-    if (tracks.isEmpty) return;
-    queue = List.from(tracks);
-    currentIndex = index;
-    await _playCurrent();
-    notifyListeners();
-  }
-
-  Future<void> _playCurrent() async {
-    final t = current;
-    if (t == null) return;
-    try {
-      await player.stop();
-      if (t.localPath != null && File(t.localPath!).existsSync()) {
-        await player.setFilePath(t.localPath!);
-      } else {
-        if (t.streamUrl == null) {
-          final manifest = await yt.videos.streamsClient.getManifest(t.id);
-          t.streamUrl = manifest.audioOnly.withHighestBitrate().url.toString();
-        }
-        await player.setAudioSource(AudioSource.uri(
-          Uri.parse(t.streamUrl!),
-          headers: {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'},
-        ));
-      }
-      player.play();
-    } catch (e) {
-      debugPrint('PLAY ERROR: $e');
-    }
-  }
-
-  Future<void> toggle() async {
-    if (player.playing) {
-      await player.pause();
+  static Future<void> toggleLike(Track t) async {
+    final idx = liked.indexWhere((e) => e.id == t.id);
+    if (idx >= 0) {
+      liked.removeAt(idx);
     } else {
-      await player.play();
-    }
-    notifyListeners();
-  }
-
-  Future<void> next() async {
-    if (queue.isEmpty) return;
-    currentIndex = (currentIndex + 1) % queue.length;
-    await _playCurrent();
-  }
-
-  Future<void> prev() async {
-    if (queue.isEmpty) return;
-    currentIndex = (currentIndex - 1 + queue.length) % queue.length;
-    await _playCurrent();
-  }
-
-  Future<void> seek(Duration d) async {
-    await player.seek(d);
-  }
-
-  Future<void> _fetchRelated() async {
-    if (queue.isEmpty) return;
-    final lastTrack = queue.last;
-    try {
-      final related = await yt.videos.getRelatedVideos(lastTrack.id);
-      final newTracks = related.take(5).map((v) => Track(
-        id: v.id.value,
-        title: v.title,
-        author: v.author,
-      )).toList();
-      queue.addAll(newTracks);
-      notifyListeners();
-    } catch (_) {}
-  }
-}
-
-// ==========================================
-// UI КОМПОНЕНТЫ И ЖИВОПИСЬ
-// ==========================================
-
-class DotMatrixPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = Colors.white.withOpacity(0.05);
-    const step = 20.0;
-    for (double x = 0; x < size.width; x += step) {
-      for (double y = 0; y < size.height; y += step) {
-        canvas.drawCircle(Offset(x, y), 1.5, paint);
+      liked.insert(0, t);
+      if (!PrefsService.likedArtists.contains(t.author)) {
+        PrefsService.likedArtists.add(t.author);
+        await PrefsService.saveSettings();
       }
     }
+    await _persist();
   }
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
 
-class CustomNickname extends StatelessWidget {
-  final String name;
-  final bool showDev;
-  final double fontSize;
+  static bool isLiked(String id) => liked.any((e) => e.id == id);
+  static bool isCached(String id) => cached.any((e) => e.id == id);
 
-  const CustomNickname({super.key, required this.name, this.showDev = false, this.fontSize = 16});
+  static Future<void> download(Track t, {VoidCallback? onUpdate}) async {
+    if (downloading.contains(t.id) || isCached(t.id)) return;
+    downloading.add(t.id);
+    onUpdate?.call();
+    try {
+      final manifest = await yt.videos.streamsClient.getManifest(t.id);
+      final streamInfo = manifest.audioOnly.withHighestBitrate();
+      final stream = yt.videos.streamsClient.get(streamInfo);
 
-  @override
-  Widget build(BuildContext context) {
-    String fontFam;
-    FontWeight weight = FontWeight.bold;
-    FontStyle style = FontStyle.normal;
-    double letterSpacing = 0;
+      final dir = await getApplicationDocumentsDirectory();
+      final file = File('${dir.path}/kp_${t.id}.m4a');
+      final sink = file.openWrite();
+      await stream.pipe(sink);
+      await sink.flush();
+      await sink.close();
 
-    switch (PrefsService.fontStyle) {
-      case 1: fontFam = 'monospace'; break;
-      case 2: fontFam = 'serif'; weight = FontWeight.w900; break;
-      case 3: fontFam = 'sans-serif'; style = FontStyle.italic; break;
-      case 4: fontFam = 'sans-serif'; letterSpacing = 4; break;
-      default: fontFam = 'sans-serif';
-    }
-
-    final stickers = ['', '👑', '⚡', '🔥', '💎', '👾', '🎧'];
-    final sticker = PrefsService.stickerStyle > 0 ? stickers[PrefsService.stickerStyle] : '';
-
-    Widget text = Text(
-      '$name $sticker',
-      style: TextStyle(
-        fontSize: fontSize,
-        fontFamily: fontFam,
-        fontWeight: weight,
-        fontStyle: style,
-        letterSpacing: letterSpacing,
-        color: Colors.white,
-      ),
-    );
-
-    if (PrefsService.colorStyle == 0) text = Text('$name $sticker', style: TextStyle(color: kAccent, fontSize: fontSize, fontFamily: fontFam, fontWeight: weight, fontStyle: style, letterSpacing: letterSpacing));
-    if (PrefsService.colorStyle == 1) text = Text('$name $sticker', style: TextStyle(color: Colors.greenAccent, fontSize: fontSize, fontFamily: fontFam, fontWeight: weight, fontStyle: style, letterSpacing: letterSpacing));
-    if (PrefsService.colorStyle == 2) text = Text('$name $sticker', style: TextStyle(color: Colors.cyanAccent, fontSize: fontSize, fontFamily: fontFam, fontWeight: weight, fontStyle: style, letterSpacing: letterSpacing));
-    if (PrefsService.colorStyle == 3) text = Text('$name $sticker', style: TextStyle(color: Colors.redAccent, fontSize: fontSize, fontFamily: fontFam, fontWeight: weight, fontStyle: style, letterSpacing: letterSpacing));
-    if (PrefsService.colorStyle == 4) {
-      text = ShaderMask(
-        shaderCallback: (bounds) => const LinearGradient(colors: [kAccent, Colors.pink, Colors.cyan, kAccent]).createShader(bounds),
-        child: Text('$name $sticker', style: TextStyle(color: Colors.white, fontSize: fontSize, fontFamily: fontFam, fontWeight: weight, fontStyle: style, letterSpacing: letterSpacing)),
+      final saved = Track(
+        id: t.id,
+        title: t.title,
+        author: t.author,
+        localPath: file.path,
       );
+      cached.insert(0, saved);
+      await _persist();
+      await SupaService.saveTrack(saved);
+    } finally {
+      downloading.remove(t.id);
+      onUpdate?.call();
     }
-
-    if (showDev && PrefsService.isDev) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          text,
-          const SizedBox(width: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: kAccent,
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: const Row(
-              children: [
-                Text('DEV', style: TextStyle(color: Colors.black, fontSize: 10, fontWeight: FontWeight.bold)),
-                Icon(Icons.bolt, size: 12, color: Colors.black),
-              ],
-            ),
-          ),
-          const SizedBox(width: 4),
-          const Icon(Icons.verified, color: kAccent, size: 16),
-        ],
-      );
-    }
-    return text;
   }
-}
 
-class MiniPlayer extends StatelessWidget {
-  const MiniPlayer({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final svc = AudioService.instance;
-    return AnimatedBuilder(
-      animation: svc,
-      builder: (_, __) {
-        final t = svc.current;
-        if (t == null) return const SizedBox.shrink();
-        return GestureDetector(
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FullPlayerScreen())),
-          child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: kMiniPlayer, borderRadius: BorderRadius.circular(16)),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: CachedNetworkImage(imageUrl: t.thumbnail, width: 44, height: 44, fit: BoxFit.cover),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                      GestureDetector(
-                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ArtistScreen(author: t.author))),
-                        child: Text(t.author, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54, fontSize: 12)),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(icon: Icon(svc.player.playing ? Icons.pause : Icons.play_arrow, color: kAccent), onPressed: svc.toggle),
-                IconButton(icon: const Icon(Icons.skip_next, color: Colors.white), onPressed: svc.next),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-// ==========================================
-// ЭКРАНЫ
-// ==========================================
-
-class KirikkPlayApp extends StatelessWidget {
-  const KirikkPlayApp({super.key});
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Kirikk Play',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: kBg,
-        primaryColor: kAccent,
-        colorScheme: const ColorScheme.dark(primary: kAccent, surface: kCard),
-        bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-          backgroundColor: Colors.transparent,
-          selectedItemColor: Colors.black,
-          unselectedItemColor: Colors.white54,
-          elevation: 0,
-        ),
-      ),
-      home: const MainShell(),
-    );
-  }
-}
-
-class MainShell extends StatefulWidget {
+  static Future<void> removeCached(Track t) async {
+    if (t.localPath != null) { class MainShell extends StatefulWidget {
   const MainShell({super.key});
+
   @override
   State<MainShell> createState() => _MainShellState();
 }
 
 class _MainShellState extends State<MainShell> {
-  int _idx = 0;
+  int _tab = 0;
 
-  final List<Widget> _screens = const [
-    HomeScreen(),
-    SearchScreen(),
-    LibraryScreen(),
-    ProfileScreen(),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    AudioService.instance.addListener(_onAudioUpdate);
+  }
+
+  void _onAudioUpdate() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    AudioService.instance.removeListener(_onAudioUpdate);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final pages = [
+      HomeTab(onOpenCache: () => setState(() => _tab = 2)),
+      const SearchTab(),
+      const LibraryTab(),
+      const ProfileImportTab(),
+    ];
+
     return Scaffold(
-      extendBody: true,
-      body: IndexedStack(index: _idx, children: _screens),
-      bottomNavigationBar: Container(
-        padding: const EdgeInsets.only(bottom: 24, top: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const MiniPlayer(),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      body: SafeArea(child: pages[_tab]),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (AudioService.instance.current != null) const FloatingMiniPlayer(),
+          Container(
+            color: kBg,
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _navItem(0, Icons.home_filled, 'Главная'),
-                _navItem(1, Icons.search, 'Поиск'),
-                _navItem(2, Icons.folder_copy, 'Медиатека'),
-                _navItem(3, Icons.person, 'Профиль'),
+                _navItem(0, Icons.home_rounded, 'Главная'),
+                _navItem(1, Icons.search_rounded, 'Поиск'),
+                _navItem(2, Icons.library_music_rounded, 'Кэш'),
+                _navItem(3, Icons.person_rounded, 'Профиль'),
               ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _navItem(int index, IconData icon, String label) {
-    final active = _idx == index;
+  Widget _navItem(int idx, IconData icon, String label) {
+    final active = _tab == idx;
     return GestureDetector(
-      onTap: () => setState(() => _idx = index),
+      onTap: () => setState(() => _tab = idx),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        duration: const Duration(milliseconds: 200),
+        padding: EdgeInsets.symmetric(horizontal: active ? 22 : 14, vertical: 8),
         decoration: BoxDecoration(
           color: active ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(24),
         ),
-        child: Row(
-          children: [
-            Icon(icon, color: active ? Colors.black : Colors.white54, size: 24),
-            if (active) ...[
-              const SizedBox(width: 6),
-              Text(label, style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 12)),
-            ]
-          ],
+        child: Icon(
+          icon,
+          color: active ? Colors.black : Colors.white70,
+          size: 24,
         ),
       ),
     );
   }
 }
 
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
-
-  void _startWave(BuildContext context) {
-    final dummy = Track(id: 'dQw4w9WgXcQ', title: 'Never Gonna Give You Up', author: 'Rick Astley');
-    AudioService.instance.playQueue([dummy], 0);
+class DotMatrixPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = Colors.white.withOpacity(0.06);
+    const step = 12.0;
+    for (double x = 6; x < size.width; x += step) {
+      for (double y = 6; y < size.height; y += step) {
+        canvas.drawCircle(Offset(x, y), 1.4, paint);
+      }
+    }
   }
 
   @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Stack(
-        children: [
-          Positioned.fill(child: CustomPaint(painter: DotMatrixPainter())),
-          Positioned(
-            top: -100, left: -50, right: -50, height: 400,
-            child: Container(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(colors: [kAccentOrange.withOpacity(0.4), Colors.transparent]),
-              ),
-            ),
-          ),
-          SingleChildScrollView(
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class HomeTab extends StatefulWidget {
+  final VoidCallback onOpenCache;
+  const HomeTab({super.key, required this.onOpenCache});
+
+  @override
+  State<HomeTab> createState() => _HomeTabState();
+}
+
+class _HomeTabState extends State<HomeTab> {
+  bool _waveLoading = false;
+
+  Future<void> _launchWave() async {
+    setState(() => _waveLoading = true);
+    await AudioService.instance.startMyWave();
+    if (mounted) setState(() => _waveLoading = false);
+  }
+
+  void _openWaveSettings() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: kCard,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) {
+          final moods = ['Любое', 'Бодрое', 'Спокойное', 'Грустное'];
+          final langs = ['Всё', 'Русское', 'Зарубежное'];
+          return Padding(
             padding: const EdgeInsets.all(20),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(height: 40),
-                Center(
-                  child: Column(
-                    children: [
-                      const Text('МОЯ ВОЛНА', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, letterSpacing: 4)),
-                      const SizedBox(height: 8),
-                      const Text('Поток по твоим трекам • Без цензуры', style: TextStyle(color: Colors.white54)),
-                      const SizedBox(height: 24),
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: kAccent,
-                          foregroundColor: Colors.black,
-                          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-                        ),
-                        icon: const Icon(Icons.play_arrow),
-                        label: const Text('Моя волна', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                        onPressed: () => _startWave(context),
-                      ),
-                      const SizedBox(height: 16),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          side: const BorderSide(color: Colors.white24),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                        ),
-                        icon: const Icon(Icons.settings, size: 16),
-                        label: const Text('Настроить'),
-                        onPressed: () {},
-                      ),
-                    ],
-                  ),
+                const Text('Настройка Моей волны',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 14),
+                const Text('Настроение', style: TextStyle(color: Colors.white70)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: moods
+                      .map((m) => ChoiceChip(
+                            label: Text(m),
+                            selected: PrefsService.waveMood == m,
+                            selectedColor: kAccent,
+                            labelStyle: TextStyle(
+                              color: PrefsService.waveMood == m ? Colors.black : Colors.white,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            onSelected: (_) async {
+                              PrefsService.waveMood = m;
+                              await PrefsService.saveSettings();
+                              setModal(() {});
+                              setState(() {});
+                            },
+                          ))
+                      .toList(),
                 ),
-                const SizedBox(height: 40),
-                const Text('Быстрый доступ', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 14),
+                const Text('Язык треков', style: TextStyle(color: Colors.white70)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: langs
+                      .map((l) => ChoiceChip(
+                            label: Text(l),
+                            selected: PrefsService.waveLang == l,
+                            selectedColor: kAccent,
+                            labelStyle: TextStyle(
+                              color: PrefsService.waveLang == l ? Colors.black : Colors.white,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            onSelected: (_) async {
+                              PrefsService.waveLang = l;
+                              await PrefsService.saveSettings();
+                              setModal(() {});
+                              setState(() {});
+                            },
+                          ))
+                      .toList(),
+                ),
                 const SizedBox(height: 16),
-                SizedBox(
-                  height: 140,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    children: [
-                      _quickCard('Мне нравится', Icons.favorite, Colors.pinkAccent),
-                      _quickCard('Скачанное', Icons.download_done, Colors.blueAccent),
-                      _quickCard('Микс дня', Icons.auto_awesome, kAccentOrange),
-                    ],
-                  ),
-                ),
               ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _quickCard(String title, IconData icon, Color color) {
-    return Container(
-      width: 140,
-      margin: const EdgeInsets.only(right: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: kCard,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Icon(icon, color: color, size: 32),
-          Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-        ],
-      ),
-    );
-  }
-}
-
-class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
-  @override
-  State<SearchScreen> createState() => _SearchScreenState();
-}
-
-class _SearchScreenState extends State<SearchScreen> {
-  final ctrl = TextEditingController();
-  bool _uncensored = true;
-  bool _loading = false;
-  List<Track> _results = [];
-
-  Future<void> _search() async {
-    final q = ctrl.text.trim();
-    if (q.isEmpty) return;
-    PrefsService.addHistory(q);
-    setState(() => _loading = true);
-    final query = _uncensored ? '$q Explicit Original' : q;
-    final raw = await yt.search.search(query);
-    final list = <Track>[];
-    for (final v in raw) {
-      if (_uncensored) {
-        final t = v.title.toLowerCase();
-        if (t.contains('clean') || t.contains('radio edit') || t.contains('censored') || t.contains('зацензурено')) continue;
-      }
-      list.add(Track(id: v.id.value, title: v.title, author: v.author));
-      if (list.length > 20) break;
-    }
-    setState(() {
-      _results = list;
-      _loading = false;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(30)),
-                    child: TextField(
-                      controller: ctrl,
-                      decoration: const InputDecoration(border: InputBorder.none, hintText: 'Треки, артисты, альбомы'),
-                      onSubmitted: (_) => _search(),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                CircleAvatar(backgroundColor: kAccent, child: const Icon(Icons.person, color: Colors.black)),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                ChoiceChip(
-                  label: const Text('Без цензуры (Оригинал)'),
-                  selected: _uncensored,
-                  onSelected: (v) => setState(() => _uncensored = v),
-                  selectedColor: kAccent,
-                  labelStyle: TextStyle(color: _uncensored ? Colors.black : Colors.white),
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('С цензурой'),
-                  selected: !_uncensored,
-                  onSelected: (v) => setState(() => _uncensored = !v),
-                  selectedColor: kAccent,
-                  labelStyle: TextStyle(color: !_uncensored ? Colors.black : Colors.white),
-                ),
-              ],
-            ),
-          ),
-          if (_loading) const LinearProgressIndicator(color: kAccent),
-          Expanded(
-            child: _results.isEmpty
-                ? ListView(
-                    padding: const EdgeInsets.all(16),
-                    children: [
-                      const Text('История поиска', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                      ...PrefsService.searchHistory.map((h) => ListTile(
-                        leading: const Icon(Icons.history),
-                        title: Text(h),
-                        trailing: const Icon(Icons.close, size: 18),
-                      )),
-                    ],
-                  )
-                : ListView.builder(
-                    itemCount: _results.length,
-                    itemBuilder: (_, i) {
-                      final t = _results[i];
-                      return ListTile(
-                        leading: CachedNetworkImage(imageUrl: t.thumbnail, width: 48, height: 48, fit: BoxFit.cover),
-                        title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text(t.author, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        onTap: () => AudioService.instance.playQueue(_results, i),
-                        trailing: IconButton(icon: const Icon(Icons.download, color: kAccent), onPressed: () {}),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class LibraryScreen extends StatefulWidget {
-  const LibraryScreen({super.key});
-  @override
-  State<LibraryScreen> createState() => _LibraryScreenState();
-}
-
-class _LibraryScreenState extends State<LibraryScreen> {
-  List<Track> _cache = [];
-
-  @override
-  void initState() {
-    super.initState();
-    CacheService.load().then((v) => setState(() => _cache = v));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: _cache.isEmpty
-          ? const Center(child: Text('Кэш пуст', style: TextStyle(color: Colors.white54)))
-          : ListView.builder(
-              itemCount: _cache.length,
-              itemBuilder: (_, i) {
-                final t = _cache[i];
-                return ListTile(
-                  leading: CachedNetworkImage(imageUrl: t.thumbnail, width: 48, height: 48, fit: BoxFit.cover),
-                  title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(t.author),
-                  onTap: () => AudioService.instance.playQueue(_cache, i),
-                );
-              },
-            ),
-    );
-  }
-}
-
-class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
-  @override
-  State<ProfileScreen> createState() => _ProfileScreenState();
-}
-
-class _ProfileScreenState extends State<ProfileScreen> {
-  int _tapCount = 0;
-  final _emailCtrl = TextEditingController();
-  final _passCtrl = TextEditingController();
-  final _importCtrl = TextEditingController();
-  User? _user;
-
-  @override
-  void initState() {
-    super.initState();
-    _user = SupaService.user;
-    Supabase.instance.client.auth.onAuthStateChange.listen((data) {
-      if (mounted) setState(() => _user = data.session?.user);
-    });
-  }
-
-  void _handleTitleTap() {
-    _tapCount++;
-    if (_tapCount >= 5) {
-      _tapCount = 0;
-      _showDevCodeDialog();
-    }
-  }
-
-  void _showDevCodeDialog() {
-    final c = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: kCard,
-        title: const Text('Секретный код'),
-        content: TextField(controller: c, decoration: const InputDecoration(hintText: 'Введите код')),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              if (c.text == 'KIRIKKDEV') {
-                await PrefsService.saveDev(true);
-                setState(() {});
-              }
-              Navigator.pop(ctx);
-            },
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _signIn() async {
-    try {
-      await Supabase.instance.client.auth.signInWithPassword(email: _emailCtrl.text.trim(), password: _passCtrl.text);
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
-    }
-  }
-
-  Future<void> _signUp() async {
-    try {
-      await Supabase.instance.client.auth.signUp(email: _emailCtrl.text.trim(), password: _passCtrl.text);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Проверьте почту')));
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка: $e')));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDev = PrefsService.isDev;
-    final name = _user?.email?.split('@').first ?? 'Гость';
-
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          GestureDetector(
-            onTap: _handleTitleTap,
-            child: const Center(child: Text('Kirikk Play', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white))),
-          ),
-          const SizedBox(height: 24),
-          Row(
-            children: [
-              const CircleAvatar(radius: 30, backgroundColor: kCard, child: Icon(Icons.person, size: 30)),
-              const SizedBox(width: 16),
-              CustomNickname(name: name, showDev: true, fontSize: 22),
-            ],
-          ),
-          const SizedBox(height: 24),
-          if (isDev) _buildDevPanel(),
-          const Divider(color: Colors.white12),
-          if (_user == null) ...[
-            TextField(controller: _emailCtrl, decoration: const InputDecoration(hintText: 'Email'), style: const TextStyle(color: Colors.white)),
-            const SizedBox(height: 8),
-            TextField(controller: _passCtrl, obscureText: true, decoration: const InputDecoration(hintText: 'Пароль'), style: const TextStyle(color: Colors.white)),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(child: ElevatedButton(onPressed: _signIn, child: const Text('Войти'))),
-                const SizedBox(width: 8),
-                Expanded(child: OutlinedButton(onPressed: _signUp, child: const Text('Регистрация'))),
-              ],
-            ),
-          ] else ...[
-            Text('Вы вошли как ${_user!.email}', style: const TextStyle(color: Colors.white70)),
-            const SizedBox(height: 8),
-            ElevatedButton(onPressed: () async {
-              final t = await SupaService.loadTracks();
-              _importCtrl.text = t.map((e) => '${e.author} - ${e.title}').join('\n');
-            }, child: const Text('Восстановить из облака')),
-          ],
-          const SizedBox(height: 24),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(backgroundColor: kAccent, foregroundColor: Colors.black),
-            icon: const Icon(Icons.music_note),
-            label: const Text('Забрать музыку из ВК'),
-            onPressed: () {
-              Navigator.push(context, MaterialPageRoute(builder: (_) => const VKImportScreen()));
-            },
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.file_open),
-            label: const Text('Загрузить .txt / .csv'),
-            onPressed: () async {
-              final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['txt', 'csv']);
-              if (r != null && r.files.first.path != null) {
-                _importCtrl.text = await File(r.files.first.path!).readAsString();
-              }
-            },
-          ),
-          const SizedBox(height: 12),
-          TextField(controller: _importCtrl, maxLines: 5, decoration: const InputDecoration(hintText: 'Исполнитель - Название', border: OutlineInputBorder())),
-          const SizedBox(height: 8),
-          ElevatedButton(onPressed: () {}, child: const Text('Начать импорт')),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDevPanel() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      margin: const EdgeInsets.only(bottom: 24),
-      decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(16), border: Border.all(color: kAccent)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('DEV НАСТРОЙКИ', style: TextStyle(color: kAccent, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 12),
-          const Text('Шрифт ника', style: TextStyle(color: Colors.white54, fontSize: 12)),
-          Wrap(
-            spacing: 8,
-            children: List.generate(5, (i) => ActionChip(
-              label: Text(['Обычный', 'Моно', 'Жирный', 'Курсив', 'Разреженный'][i]),
-              onPressed: () async {
-                await PrefsService.saveCustom(i, PrefsService.colorStyle, PrefsService.stickerStyle);
-                setState(() {});
-              },
-            )),
-          ),
-          const SizedBox(height: 12),
-          const Text('Цвет ника', style: TextStyle(color: Colors.white54, fontSize: 12)),
-          Wrap(
-            spacing: 8,
-            children: [
-              _colorDot(0, kAccent), _colorDot(1, Colors.greenAccent), _colorDot(2, Colors.cyanAccent), _colorDot(3, Colors.redAccent),
-              GestureDetector(
-                onTap: () async {
-                  await PrefsService.saveCustom(PrefsService.fontStyle, 4, PrefsService.stickerStyle);
-                  setState(() {});
-                },
-                child: CircleAvatar(backgroundColor: Colors.pink),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          const Text('Стикер', style: TextStyle(color: Colors.white54, fontSize: 12)),
-          Wrap(
-            spacing: 8,
-            children: ['', '👑', '⚡', '🔥', '💎', '👾', '🎧'].asMap().entries.map((e) => ActionChip(
-              label: Text(e.value.isEmpty ? 'Нет' : e.value),
-              onPressed: () async {
-                await PrefsService.saveCustom(PrefsService.fontStyle, PrefsService.colorStyle, e.key);
-                setState(() {});
-              },
-            )).toList(),
-          ),
-          const SizedBox(height: 16),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
-            icon: const Icon(Icons.upload_file),
-            label: const Text('Экспорт всей базы (JSON)'),
-            onPressed: () async {
-              final t = await CacheService.load();
-              debugPrint(jsonEncode(t.map((e) => e.toJson()).toList()));
-            },
-          )
-        ],
-      ),
-    );
-  }
-
-  Widget _colorDot(int index, Color c) {
-    return GestureDetector(
-      onTap: () async {
-        await PrefsService.saveCustom(PrefsService.fontStyle, index, PrefsService.stickerStyle);
-        setState(() {});
-      },
-      child: CircleAvatar(backgroundColor: c, radius: 12),
-    );
-  }
-}
-
-class ArtistScreen extends StatelessWidget {
-  final String author;
-  const ArtistScreen({super.key, required this.author});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0),
-      body: Column(
-        children: [
-          Center(
-            child: CircleAvatar(radius: 60, backgroundColor: kCard, child: const Icon(Icons.person, size: 60)),
-          ),
-          const SizedBox(height: 16),
-          Text(author, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 16),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: kAccent, foregroundColor: Colors.black, shape: const StadiumBorder()),
-            onPressed: () {},
-            child: const Text('▶ Слушать популярное'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class FullPlayerScreen extends StatefulWidget {
-  const FullPlayerScreen({super.key});
-  @override
-  State<FullPlayerScreen> createState() => _FullPlayerScreenState();
-}
-
-class _FullPlayerScreenState extends State<FullPlayerScreen> {
-  bool _showLyrics = false;
-  String _lyrics = 'Текст загружается...';
-
-  @override
-  void initState() {
-    super.initState();
-    _loadLyrics();
-  }
-
-  Future<void> _loadLyrics() async {
-    final t = AudioService.instance.current;
-    if (t == null) return;
-    try {
-      final q = Uri.parse('https://api.lyrics.ovh/v1/${Uri.encodeComponent(t.author)}/${Uri.encodeComponent(t.title)}');
-      final resp = await http.get(q);
-      if (resp.statusCode == 200) {
-        setState(() => _lyrics = jsonDecode(resp.body)['lyrics'] ?? 'Текст не найден');
-      } else {
-        setState(() => _lyrics = 'Текст не найден');
-      }
-    } catch (_) {
-      setState(() => _lyrics = 'Ошибка загрузки текста');
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final svc = AudioService.instance;
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(icon: const Icon(Icons.keyboard_arrow_down, size: 32), onPressed: () => Navigator.pop(context)),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.tune),
-            onPressed: () => _showEqualizer(context),
-          )
-        ],
-      ),
-      body: AnimatedBuilder(
-        animation: svc,
-        builder: (_, __) {
-          final t = svc.current;
-          if (t == null) return const SizedBox();
-          return Column(
-            children: [
-              const Spacer(),
-              if (!_showLyrics)
-                Hero(
-                  tag: 'cover_${t.id}',
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 32),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(24),
-                      child: CachedNetworkImage(imageUrl: t.thumbnail, fit: BoxFit.cover),
-                    ),
-                  ),
-                )
-              else
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(32),
-                    child: Text(_lyrics, style: const TextStyle(fontSize: 18, height: 1.5, color: Colors.white70)),
-                  ),
-                ),
-              const Spacer(),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(t.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold), maxLines: 1, overflow: TextOverflow.ellipsis),
-                          GestureDetector(
-                            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ArtistScreen(author: t.author))),
-                            child: Text(t.author, style: const TextStyle(color: Colors.white54, fontSize: 16)),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(icon: const Icon(Icons.favorite_border, color: kAccent), onPressed: () {}),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-              SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  activeTrackColor: kAccent,
-                  inactiveTrackColor: Colors.white12,
-                  thumbColor: kAccent,
-                ),
-                child: Slider(
-                  value: svc.player.position.inSeconds.toDouble(),
-                  max: svc.player.duration?.inSeconds.toDouble() ?? 1.0,
-                  onChanged: (v) => svc.seek(Duration(seconds: v.toInt())),
-                ),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  IconButton(icon: const Icon(Icons.shuffle), onPressed: () {}),
-                  IconButton(icon: const Icon(Icons.skip_previous, size: 36), onPressed: svc.prev),
-                  Container(
-                    decoration: const BoxDecoration(color: kAccent, shape: BoxShape.circle),
-                    child: IconButton(icon: Icon(svc.player.playing ? Icons.pause : Icons.play_arrow, size: 40, color: Colors.black), onPressed: svc.toggle),
-                  ),
-                  IconButton(icon: const Icon(Icons.skip_next, size: 36), onPressed: svc.next),
-                  IconButton(icon: const Icon(Icons.repeat), onPressed: () {}),
-                ],
-              ),
-              const SizedBox(height: 30),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  IconButton(icon: const Icon(Icons.queue_music), onPressed: () {}),
-                  IconButton(
-                    icon: Icon(_showLyrics ? Icons.image : Icons.text_fields, color: kAccent),
-                    onPressed: () => setState(() => _showLyrics = !_showLyrics),
-                  ),
-                  IconButton(icon: const Icon(Icons.download), onPressed: () {}),
-                ],
-              ),
-              const SizedBox(height: 40),
-            ],
           );
         },
       ),
     );
   }
 
-  void _showEqualizer(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: kCard,
-      builder: (_) => const SizedBox(height: 200, child: Center(child: Text('Эквалайзер (5 полос)'))),
-    );
-  }
-}
-
-class VKImportScreen extends StatefulWidget {
-  const VKImportScreen({super.key});
-  @override
-  State<VKImportScreen> createState() => _VKImportScreenState();
-}
-
-class _VKImportScreenState extends State<VKImportScreen> {
-  late final WebViewController _ctrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..addJavaScriptChannel('FlutterBridge', onMessageReceived: (msg) {
-        _handleExtracted(msg.message);
-      })
-      ..loadRequest(Uri.parse('https://m.vk.com/audio'));
-  }
-
-  void _handleExtracted(String text) {
-    Navigator.pop(context, text);
-  }
-
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('ВКонтакте'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.download),
-            onPressed: () async {
-              await _ctrl.runJavaScript('''
-                var text = document.body.innerText;
-                FlutterBridge.postMessage(text);
-              ''');
-            },
-          )
-        ],
-      ),
-      body: WebViewWidget(controller: _ctrl),
-    );
-  }
-}
+    final seedLabel = PrefsService.likedArtists.isNotEmpty
+        ? 'По следам ${PrefsService.likedArtists.take(2).join(', ')}'
+        : 'Настроение: ${PrefsService.waveMood} • ${PrefsService.uncensored ? "Без цензуры" : "Все"}';
+
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            height: 310,
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: Alignment.topCenter,
+                radius: 1.15,
+                colors: [
+                  kAccentOrange.withOpacity(0.45),
+                  kAccent.withOpacity(0.18),
+                  kBg,
+                ],
+              ),
+            ),
+            child: CustomPaint(
+              painter: DotMatrixPainter(),
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Text('Kirikk Play', style: PrefsService.getNicknameStyle(size: 18)),
+                            if (PrefsService.isDev) ...[
+                              const SizedBox(width: 6),
+                              Text(PrefsService.stickers[PrefsService.stickerStyle],
+                                  style: const TextStyle(fontSize: 16)),
+                            ]
+                          ],
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.black45,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            PrefsService.uncensored ? '18+ БЕЗ ЦЕНЗУРЫ' : 'CLEAN',
+                            style: const TextStyle(
+                                color: kAccent, fontSize: 11, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Spacer(),
+                    GestureDetector(
+                      onTap: _waveLoading ? null : _launchWave,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 52,
+                            height: 52,
+                            decoration: const BoxDecoration(
+                              color: kAccent,
+                              shape: BoxShape.circle,
+                            ),
+                            child: _waveLoading
+                                ? const Padding(
+                                    padding: EdgeInsets.all(14),
+                                    child: CircularProgressIndicator(
+                                        color: Colors.black, strokeWidth: 3),
+                                  )
+                                : const Icon(Icons.play_arrow_rounded,
+                                    color: Colors.black, size: 34),
+                          ),
+                          const SizedBox(width: 12),
+                          const Text(
+                            'Моя волна',
