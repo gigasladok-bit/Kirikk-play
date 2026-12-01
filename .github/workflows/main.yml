@@ -26,7 +26,7 @@ jobs:
           cache: true
 
       - name: Create Android platform files
-        run: flutter create . --platforms=android --project-name music_app --org com.example
+        run: flutter create . --platforms=android --project-name kirikk_play --org com.kirikk
 
       - name: Patch AndroidManifest and Gradle
         run: |
@@ -35,18 +35,18 @@ jobs:
           import glob
           import re
 
-          # Настройка AndroidManifest (Имя и Интернет)
+          # 1. Меняем имя приложения и добавляем интернет
           p = 'android/app/src/main/AndroidManifest.xml'
           if os.path.exists(p):
               with open(p, 'r') as f:
                   content = f.read()
-              content = re.sub(r'android:label="[^"]*"', 'android:label="kirikk play"', content, count=1)
+              content = re.sub(r'android:label="[^"]*"', 'android:label="Kirikk Play"', content, count=1)
               if 'android.permission.INTERNET' not in content:
                   content = re.sub(r'(<manifest[^>]*>)', r'\1\n    <uses-permission android:name="android.permission.INTERNET"/>', content, count=1)
               with open(p, 'w') as f:
                   f.write(content)
 
-          # Настройка Gradle (NDK и compileSdk 35)
+          # 2. Меняем настройки Gradle (NDK, SDK, и самое главное - applicationId)
           for gf in glob.glob('android/app/build.gradle*'):
               with open(gf, 'r') as f:
                   g = f.read()
@@ -57,6 +57,10 @@ jobs:
               g = g.replace('compileSdk flutter.compileSdkVersion', 'compileSdk = 35')
               g = g.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 35')
               g = g.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 35')
+
+              # ПРИНУДИТЕЛЬНО меняем ID приложения, чтобы не было конфликта
+              g = re.sub(r'applicationId\s+"[^"]*"', 'applicationId "com.kirikk.play"', g)
+              g = re.sub(r'applicationId\s*=\s*"[^"]*"', 'applicationId = "com.kirikk.play"', g)
               
               with open(gf, 'w') as f:
                   f.write(g)
