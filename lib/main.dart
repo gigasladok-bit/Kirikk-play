@@ -335,7 +335,6 @@ class MiniPlayer extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Встроенный прогресс-бар сверху мини-плеера
                 ClipRRect(
                   borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
                   child: LinearProgressIndicator(
@@ -501,7 +500,6 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Stack(
         children: [
           Positioned.fill(child: CustomPaint(painter: DotMatrixPainter())),
-          // Верхнее свечение
           Positioned(
             top: -150, left: -50, right: -50, height: 500,
             child: Container(
@@ -517,7 +515,6 @@ class _HomeScreenState extends State<HomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 20),
-                // Большая кнопка Рекомендации
                 GestureDetector(
                   onTap: _loadingWave ? null : _startWave,
                   child: Row(
@@ -538,12 +535,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                Padding(
-                  padding: const EdgeInsets.only(left: 76),
-                  child: const Text('Вечерний поток по твоим трекам', style: TextStyle(color: Colors.white70, fontSize: 16)),
+                const Padding(
+                  padding: EdgeInsets.only(left: 76),
+                  child: Text('Вечерний поток по твоим трекам', style: TextStyle(color: Colors.white70, fontSize: 16)),
                 ),
                 const SizedBox(height: 24),
-                // Капсульная кнопка Настроить
                 Center(
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
@@ -560,7 +556,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 40),
-                // Быстрый доступ
                 const Text('Быстрый доступ', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white)),
                 const SizedBox(height: 16),
                 SizedBox(
@@ -1027,7 +1022,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onPressed: _runImport, 
               child: const Text('Начать импорт')
             ),
-            const SizedBox(height: 100), // Отступ для мини-плеера
+            const SizedBox(height: 100), 
         ],
       ),
     );
@@ -1146,9 +1141,11 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
           final t = svc.current;
           if (t == null) return const SizedBox();
           
+          final maxVal = svc.player.duration?.inSeconds.toDouble() ?? 1.0;
+          final curVal = svc.player.position.inSeconds.toDouble().clamp(0.0, maxVal).toDouble();
+
           return Stack(
             children: [
-              // Размытый фон (если включен текст)
               if (_showLyrics)
                 Positioned.fill(
                   child: CachedNetworkImage(
@@ -1159,8 +1156,8 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                         image: DecorationImage(image: imageProvider, fit: BoxFit.cover),
                       ),
                       child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-                        child: Container(color: Colors.black.withOpacity(0.7)),
+                        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10), 
+                        child: Container(color: Colors.black.withOpacity(0.5)),
                       ),
                     ),
                   ),
@@ -1169,7 +1166,6 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
               SafeArea(
                 child: Column(
                   children: [
-                    // Шапка
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                       child: Row(
@@ -1190,7 +1186,6 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                     
                     const Spacer(),
                     
-                    // Обложка или Текст
                     if (!_showLyrics)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -1219,12 +1214,11 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                     
                     const Spacer(),
                     
-                    // Нижняя часть
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 24),
                       child: Row(
                         children: [
-                          if (_showLyrics) // Маленькая обложка рядом с текстом
+                          if (_showLyrics)
                             Padding(
                               padding: const EdgeInsets.only(right: 12),
                               child: ClipRRect(
@@ -1261,7 +1255,6 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                     ),
                     
                     const SizedBox(height: 20),
-                    // Полоса перемотки
                     SliderTheme(
                       data: SliderTheme.of(context).copyWith(
                         activeTrackColor: Colors.white, 
@@ -1271,13 +1264,12 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                         trackHeight: 4,
                       ),
                       child: Slider(
-                        value: svc.player.position.inSeconds.toDouble().clamp(0, svc.player.duration?.inSeconds.toDouble() ?? 1),
-                        max: svc.player.duration?.inSeconds.toDouble() ?? 1.0,
+                        value: curVal,
+                        max: maxVal,
                         onChanged: (v) => svc.seek(Duration(seconds: v.toInt())),
                       ),
                     ),
                     
-                    // Время
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 24),
                       child: Row(
@@ -1291,7 +1283,6 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                     
                     const SizedBox(height: 10),
                     
-                    // Кнопки управления
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       children: [
@@ -1308,7 +1299,6 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                     
                     const SizedBox(height: 20),
                     
-                    // Нижняя панель инструментов
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
                       child: Row(
