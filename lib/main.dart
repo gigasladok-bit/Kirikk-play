@@ -212,7 +212,6 @@ class AudioService extends ChangeNotifier {
   Future<void> init() async {
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
-
     cachedTracks = await CacheService.load();
 
     player.playerStateStream.listen((state) {
