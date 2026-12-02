@@ -1,4 +1,4 @@
-# === НАЧАЛО ШАГА 1 (WORKFLOW) ===
+# === НАЧАЛО ШАГА 2 (WORKFLOW) ===
 name: Build APK
 
 on:
@@ -29,29 +29,31 @@ jobs:
       - name: Create Android platform files
         run: flutter create . --platforms=android --project-name kirikk_play --org com.kirikk
 
-      - name: Patch Android and Clean Icon
+      - name: Patch Android, iQOO Island and Clean Icon
         run: |
           pip install -q pillow
           python3 - <<'EOF'
           import os, glob, re
           from PIL import Image, ImageDraw
 
-          icon_candidates = glob.glob('icon.*') + glob.glob('*.png') + glob.glob('*.jpg') + glob.glob('*.jpeg')
+          icon_candidates = [
+              p for p in glob.glob('**/*.*', recursive=True)
+              if p.lower().endswith(('.png', '.jpg', '.jpeg', '.webp'))
+              and not p.startswith(('android/', 'build/', '.'))
+          ]
+          print("FOUND ICONS:", icon_candidates)
           src_icon = icon_candidates[0] if icon_candidates else None
 
           if src_icon and os.path.exists(src_icon):
               img = Image.open(src_icon).convert('RGBA')
               w, h = img.size
-              # Берём цвет чистого тёмного фона и закрашиваем водяной знак + белые углы
               bg_color = (11, 12, 14, 255)
               canvas = Image.new('RGBA', (w, h), bg_color)
-              # Обрезаем 4% по краям, чтобы убрать белые скруглённые углы
               crop_margin = int(w * 0.045)
               cropped = img.crop((crop_margin, crop_margin, w - crop_margin, h - crop_margin))
               cropped = cropped.resize((w, h), Image.Resampling.LANCZOS)
               canvas.paste(cropped, (0, 0))
               draw = ImageDraw.Draw(canvas)
-              # Закрашиваем правый нижний угол (водяной знак raphael.app)
               draw.rectangle([int(w * 0.68), int(h * 0.86), w, h], fill=bg_color)
               for icon_path in glob.glob('android/app/src/main/res/mipmap-*/ic_launcher.png'):
                   canvas.resize((512, 512), Image.Resampling.LANCZOS).save(icon_path, 'PNG')
@@ -66,11 +68,18 @@ jobs:
 
               content = re.sub(r'android:label="[^"]*"', 'android:label="K-Sound"', content, count=1)
 
+              # Включаем AudioServiceActivity для работы островка на iQOO / vivo
+              content = content.replace(
+                  'android:name=".MainActivity"',
+                  'android:name="com.ryanheise.audioservice.AudioServiceActivity"'
+              )
+
               perms = '''
               <uses-permission android:name="android.permission.INTERNET"/>
               <uses-permission android:name="android.permission.WAKE_LOCK"/>
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
               '''
               if 'android.permission.INTERNET' not in content:
                   content = re.sub(r'(<manifest[^>]*>)', r'\1' + perms, content, count=1)
@@ -128,4 +137,4 @@ jobs:
           name: K-Sound-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
-# === КОНЕЦ ШАГА 1 ===
+# === КОНЕЦ ШАГА 2 ===
