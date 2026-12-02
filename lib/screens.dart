@@ -287,3 +287,289 @@ class _CacheScreenState extends State<CacheScreen> {
                 onPressed: _importLocalFile,
                 icon: const Icon(Icons.folder_open_rounded, size: 18),
                 label: const Text('Импорт'),
+                              ),
+            ],
+          ),
+        ),
+        if (list.isEmpty)
+          const Expanded(
+            child: Center(
+              child: Text(
+                'Пока нет скачанных треков.\nНажмите на стрелку скачивания в поиске.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white54),
+              ),
+            ),
+          )
+        else
+          Expanded(
+            child: ListView.builder(
+              itemCount: list.length,
+              itemBuilder: (ctx, i) {
+                final t = list[i];
+                final isPlaying = a.current?.id == t.id;
+                return ListTile(
+                  onTap: () => a.playQueue(list, i),
+                  leading: Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: kCard,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      isPlaying ? Icons.graphic_eq_rounded : Icons.offline_pin_rounded,
+                      color: kAccent,
+                    ),
+                  ),
+                  title: Text(
+                    t.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: isPlaying ? kAccent : Colors.white,
+                    ),
+                  ),
+                  subtitle: Text(
+                    t.author,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white60, fontSize: 12),
+                  ),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline_rounded, color: Colors.white54),
+                    onPressed: () => a.removeCached(t),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class ProfileScreen extends StatefulWidget {
+  const ProfileScreen({super.key});
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  final TextEditingController _emailCtrl = TextEditingController();
+  final TextEditingController _passCtrl = TextEditingController();
+  bool isAuthLoading = false;
+  String? _authError;
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
+  String _mapAuthError(Object e) {
+    if (e is AuthException) {
+      final msg = e.message.toLowerCase();
+      if (msg.contains('invalid login credentials')) {
+        return 'Неверный логин или пароль';
+      }
+      if (msg.contains('email not confirmed')) {
+        return 'Email не подтверждён (проверьте почту)';
+      }
+      if (msg.contains('already registered') || msg.contains('user already exists')) {
+        return 'Этот Email уже зарегистрирован';
+      }
+      return 'Ошибка авторизации: ${e.message}';
+    }
+    return 'Нет связи с сервером Supabase';
+  }
+
+  Future<void> _signIn() async {
+    final email = _emailCtrl.text.trim();
+    final pass = _passCtrl.text.trim();
+    if (email.isEmpty || pass.isEmpty) {
+      setState(() => _authError = 'Заполните Email и пароль');
+      return;
+    }
+    if (pass.length < 6) {
+      setState(() => _authError = 'Пароль должен быть не короче 6 символов');
+      return;
+    }
+
+    setState(() {
+      isAuthLoading = true;
+      _authError = null;
+    });
+    try {
+      await Supabase.instance.client.auth.signInWithPassword(
+        email: email,
+        password: pass,
+      );
+      if (mounted) {
+        setState(() {});
+        showAppSnack('Вход выполнен успешно', isError: false);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _authError = _mapAuthError(e));
+    } finally {
+      if (mounted) setState(() => isAuthLoading = false);
+    }
+  }
+
+  Future<void> _signUp() async {
+    final email = _emailCtrl.text.trim();
+    final pass = _passCtrl.text.trim();
+    if (email.isEmpty || pass.isEmpty) {
+      setState(() => _authError = 'Заполните Email и пароль');
+      return;
+    }
+    if (pass.length < 6) {
+      setState(() => _authError = 'Пароль должен быть не короче 6 символов');
+      return;
+    }
+
+    setState(() {
+      isAuthLoading = true;
+      _authError = null;
+    });
+    try {
+      final res = await Supabase.instance.client.auth.signUp(
+        email: email,
+        password: pass,
+      );
+      if (mounted) {
+        setState(() {});
+        if (res.session != null) {
+          showAppSnack('Аккаунт создан, вход выполнен!', isError: false);
+        } else {
+          showAppSnack('Регистрация успешна! Подтвердите Email в письме', isError: false);
+        }
+      }
+    } catch (e) {
+      if (mounted) setState(() => _authError = _mapAuthError(e));
+    } finally {
+      if (mounted) setState(() => isAuthLoading = false);
+    }
+  }
+
+  Future<void> _signOut() async {
+    try {
+      await Supabase.instance.client.auth.signOut();
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = SupaService.user;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Профиль',
+            style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: kCard,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: user != null
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const CircleAvatar(
+                            backgroundColor: kAccent,
+                            child: Icon(Icons.person, color: Colors.black),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Вы вошли в аккаунт',
+                                  style: TextStyle(color: Colors.white60, fontSize: 12),
+                                ),
+                                Text(
+                                  user.email ?? 'Пользователь K-Sound',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.redAccent,
+                            side: const BorderSide(color: Colors.redAccent),
+                          ),
+                          onPressed: _signOut,
+                          child: const Text('Выйти из аккаунта'),
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Синхронизация Supabase',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _emailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: InputDecoration(
+                          hintText: 'Email',
+                          filled: true,
+                          fillColor: kBg,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _passCtrl,
+                        obscureText: true,
+                        decoration: InputDecoration(
+                          hintText: 'Пароль (от 6 символов)',
+                          filled: true,
+                          fillColor: kBg,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                      if (_authError != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          _authError!,
+                          style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      if (isAuthLoading)
+                        const Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(8.0),
+
