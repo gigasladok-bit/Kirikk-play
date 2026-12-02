@@ -1,15 +1,27 @@
-// === НАЧАЛО ШАГА 5 (MAIN.DART ЧАСТЬ 1) ===
+// === НАЧАЛО ШАГА 5 (MAIN.DART ЧАСТЬ 1 + СТЕКЛО + ОСТРОВОК) ===
 import 'screens.dart';
 import 'services.dart';
 import 'dart:async';
 import 'dart:math';
+import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Инициализируем системный медиасервис для островка iQOO / vivo и шторки
+  try {
+    await JustAudioBackground.init(
+      androidNotificationChannelId: 'com.kirikk.ksound.channel.audio',
+      androidNotificationChannelName: 'K-Sound Воспроизведение',
+      androidNotificationOngoing: true,
+    );
+  } catch (e) {
+    debugPrint('BG AUDIO INIT: $e');
+  }
   try {
     await Supabase.initialize(url: kSupabaseUrl, anonKey: kSupabaseKey);
   } catch (e) {
@@ -18,6 +30,34 @@ Future<void> main() async {
   await PrefsService.load();
   await AudioService.instance.init();
   runApp(const KirikkPlayApp());
+}
+
+// Универсальный стеклянный контейнер (Glassmorphism)
+Widget glassBox({
+  required Widget child,
+  EdgeInsetsGeometry padding = const EdgeInsets.all(14),
+  double radius = 22,
+  Color? tint,
+  Color? borderColor,
+}) {
+  return ClipRRect(
+    borderRadius: BorderRadius.circular(radius),
+    child: BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+      child: Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          color: (tint ?? kCard).withValues(alpha: 0.62),
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(
+            color: borderColor ?? Colors.white.withValues(alpha: 0.12),
+            width: 1,
+          ),
+        ),
+        child: child,
+      ),
+    ),
+  );
 }
 
 class KirikkPlayApp extends StatelessWidget {
@@ -67,7 +107,7 @@ class _SplashScreenState extends State<SplashScreen>
     );
     _ctrl.forward();
 
-    Timer(const Duration(milliseconds: 2200), () {
+    Timer(const Duration(milliseconds: 2000), () {
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
@@ -231,141 +271,109 @@ class _MainShellState extends State<MainShell> {
       const ProfileScreen(),
     ];
     return Scaffold(
-      body: SafeArea(child: pages[_tab]),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: kBg,
-          border: Border(
-            top: BorderSide(color: Colors.white.withValues(alpha: 0.06)),
-          ),
-        ),
+      extendBody: true,
+      body: SafeArea(bottom: false, child: pages[_tab]),
+      bottomNavigationBar: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (a.current != null)
-              GestureDetector(
-                onTap: () => showModalBottomSheet(
-                  context: context,
-                  isScrollControlled: true,
-                  backgroundColor: kBg,
-                  builder: (_) => const PlayerSheet(),
-                ),
-                child: Container(
-                  margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        kNavBg,
-                        kCard.withValues(alpha: 0.95),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: GestureDetector(
+                  onTap: () => showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
+                    builder: (_) => const PlayerSheet(),
+                  ),
+                  child: glassBox(
+                    padding: const EdgeInsets.all(8),
+                    radius: 22,
+                    tint: kNavBg,
+                    borderColor: kAccent.withValues(alpha: 0.35),
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(13),
+                          child: CachedNetworkImage(
+                            imageUrl: a.current!.thumbnail,
+                            width: 44,
+                            height: 44,
+                            fit: BoxFit.cover,
+                            placeholder: (_, __) => Container(
+                              width: 44,
+                              height: 44,
+                              color: kCard,
+                              child: const Icon(Icons.music_note, color: kAccent, size: 20),
+                            ),
+                            errorWidget: (_, __, ___) => Container(
+// === ХВОСТ ШАГА 5 ===
+                              width: 44,
+                              height: 44,
+                              color: kCard,
+                              child: const Icon(Icons.music_note, color: kAccent, size: 20),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                a.current!.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                a.current!.author,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: kAccent, fontSize: 11.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (a.isLoadingStream)
+                          const Padding(
+                            padding: EdgeInsets.all(10),
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: kAccent),
+                            ),
+                          )
+                        else
+                          Container(
+                            decoration: const BoxDecoration(color: kAccent, shape: BoxShape.circle),
+                            child: IconButton(
+                              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                              padding: EdgeInsets.zero,
+                              icon: Icon(
+                                a.player.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                color: Colors.black,
+                                size: 24,
+                              ),
+                              onPressed: a.toggle,
+                            ),
+                          ),
+                        IconButton(
+                          icon: const Icon(Icons.skip_next_rounded, size: 28),
+                          onPressed: a.next,
+                        ),
                       ],
                     ),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: kAccent.withValues(alpha: 0.25),
-                      width: 1,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.45),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: CachedNetworkImage(
-                          imageUrl: a.current!.thumbnail,
-                          width: 44,
-                          height: 44,
-                          fit: BoxFit.cover,
-                          placeholder: (_, __) => Container(
-                            width: 44,
-                            height: 44,
-                            color: kCard,
-                            child: const Icon(Icons.music_note, color: kAccent, size: 20),
-                          ),
-                          errorWidget: (_, __, ___) => Container(
-                            width: 44,
-                            height: 44,
-                            color: kCard,
-                            child: const Icon(Icons.music_note, color: kAccent, size: 20),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              a.current!.title,
-// === ХВОСТ ШАГА 5 ===
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13.5,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              a.current!.author,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: kAccent,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (a.isLoadingStream)
-                        const Padding(
-                          padding: EdgeInsets.all(10),
-                          child: SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: kAccent,
-                            ),
-                          ),
-                        )
-                      else
-                        Container(
-                          decoration: const BoxDecoration(
-                            color: kAccent,
-                            shape: BoxShape.circle,
-                          ),
-                          child: IconButton(
-                            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                            padding: EdgeInsets.zero,
-                            icon: Icon(
-                              a.player.playing
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              color: Colors.black,
-                              size: 24,
-                            ),
-                            onPressed: a.toggle,
-                          ),
-                        ),
-                      IconButton(
-                        icon: const Icon(Icons.skip_next_rounded, size: 28),
-                        onPressed: a.next,
-                      ),
-                    ],
                   ),
                 ),
               ),
-            Padding(
+            glassBox(
               padding: const EdgeInsets.symmetric(vertical: 8),
+              radius: 26,
+              tint: kNavBg,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
@@ -406,7 +414,7 @@ class _MainShellState extends State<MainShell> {
   }
 }
 // === КОНЕЦ ШАГА 5 ===
-// === НАЧАЛО ШАГА 6 (HOMESCREEN ЧАСТЬ 1) ===
+// === НАЧАЛО ШАГА 6А (HOMESCREEN ЛОГИКА) ===
 class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenCache;
   final VoidCallback onOpenProfile;
@@ -486,28 +494,28 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _cacheAllVk() async {
+  Future<void> _cacheAllImported() async {
     final vkList = PrefsService.vkTracks;
     if (vkList.isEmpty || batchDownloading) return;
     setState(() => batchDownloading = true);
-    showAppSnack('Кэширование плейлиста ВК (${vkList.length} треков)...', isError: false);
+    showAppSnack('Кэширование плейлиста (${vkList.length} треков)...', isError: false);
     for (final t in vkList) {
       if (!mounted) break;
       await AudioService.instance.downloadVkTrack(t);
     }
     if (mounted) {
       setState(() => batchDownloading = false);
-      showAppSnack('Кэширование плейлиста ВК завершено!', isError: false);
+      showAppSnack('Весь плейлист сохранён в офлайн-кэш!', isError: false);
     }
   }
 
-  void _openVkPlaylistSheet() {
+  void _openImportedSheet() {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: kBg,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
@@ -515,8 +523,8 @@ class _HomeScreenState extends State<HomeScreen> {
           final a = AudioService.instance;
           return DraggableScrollableSheet(
             expand: false,
-            initialChildSize: 0.75,
-            maxChildSize: 0.92,
+            initialChildSize: 0.78,
+            maxChildSize: 0.94,
             builder: (_, scrollCtrl) => Column(
               children: [
                 const SizedBox(height: 12),
@@ -534,20 +542,20 @@ class _HomeScreenState extends State<HomeScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'Моя музыка ВК (${vkList.length})',
+                        'Мой плейлист (${vkList.length})',
                         style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
                       ),
                       ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: kAccent,
                           foregroundColor: Colors.black,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         ),
                         onPressed: batchDownloading
                             ? null
                             : () async {
                                 Navigator.pop(ctx);
-                                await _cacheAllVk();
+                                await _cacheAllImported();
                               },
                         icon: const Icon(Icons.download_for_offline_rounded, size: 18),
                         label: const Text('Скачать всё', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -572,7 +580,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           height: 44,
                           decoration: BoxDecoration(
                             color: kCard,
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(12),
                           ),
                           child: const Icon(Icons.music_note_rounded, color: kAccent),
                         ),
@@ -610,20 +618,20 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
-// === КОНЕЦ ШАГА 6 ===
-// === НАЧАЛО ШАГА 7 (HOMESCREEN ВЁРСТКА) ===
+// === КОНЕЦ ШАГА 6А ===
+// === НАЧАЛО ШАГА 6Б (HOMESCREEN ВЁРСТКА СТЕКЛО) ===
   @override
   Widget build(BuildContext context) {
     final a = AudioService.instance;
-    final vkCount = PrefsService.vkTracks.length;
+    final impCount = PrefsService.vkTracks.length;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.only(bottom: 140),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            height: 220,
+            height: 225,
             width: double.infinity,
             decoration: BoxDecoration(
               gradient: RadialGradient(
@@ -641,19 +649,11 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 GestureDetector(
                   onTap: loadingWave ? null : _wave,
-                  child: Container(
+                  child: glassBox(
                     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                    decoration: BoxDecoration(
-                      color: kCard.withValues(alpha: 0.7),
-                      borderRadius: BorderRadius.circular(40),
-                      border: Border.all(color: kAccent.withValues(alpha: 0.4)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: kAccent.withValues(alpha: 0.25),
-                          blurRadius: 24,
-                        ),
-                      ],
-                    ),
+                    radius: 40,
+                    tint: kCard,
+                    borderColor: kAccent.withValues(alpha: 0.45),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -684,34 +684,22 @@ class _HomeScreenState extends State<HomeScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: GestureDetector(
-              onTap: vkCount > 0 ? _openVkPlaylistSheet : widget.onOpenProfile,
-              child: Container(
+              onTap: impCount > 0 ? _openImportedSheet : widget.onOpenProfile,
+              child: glassBox(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF0055CC), Color(0xFF0077FF)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF0077FF).withValues(alpha: 0.3),
-                      blurRadius: 16,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
-                ),
+                radius: 22,
+                tint: const Color(0xFF0055CC),
+                borderColor: const Color(0xFF3399FF).withValues(alpha: 0.5),
                 child: Row(
                   children: [
                     Container(
                       width: 48,
                       height: 48,
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.2),
+                        color: Colors.white.withValues(alpha: 0.16),
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: const Icon(Icons.music_video_rounded, color: Colors.white, size: 28),
+                      child: const Icon(Icons.playlist_play_rounded, color: Colors.white, size: 30),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -719,14 +707,14 @@ class _HomeScreenState extends State<HomeScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'Моя музыка ВК',
-                            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: Colors.white),
+                            'Импортированный плейлист',
+                            style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900, color: Colors.white),
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: 3),
                           Text(
-                            vkCount > 0
-                                ? 'Импортировано: $vkCount треков • Нажмите, чтобы слушать или скачать'
-                                : 'Нажмите, чтобы войти в ВК Музыку и забрать плейлист',
+                            impCount > 0
+                                ? 'Треков: $impCount • Нажми, чтобы слушать или скачать в кэш'
+                                : 'Перенос из ВК, Яндекс Музыки, Spotify, SoundCloud, YT Music',
                             style: const TextStyle(color: Colors.white70, fontSize: 12),
                           ),
                         ],
@@ -739,7 +727,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
@@ -805,10 +793,14 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Center(child: CircularProgressIndicator(color: kAccent)),
             )
           else if (chartTracks.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(24),
+            Padding(
+              padding: const EdgeInsets.all(24),
               child: Center(
-                child: Text('Не удалось загрузить подборку', style: TextStyle(color: Colors.white54)),
+                child: TextButton.icon(
+                  onPressed: () => _loadCategory(activeCategory),
+                  icon: const Icon(Icons.refresh_rounded, color: kAccent),
+                  label: const Text('Обновить чарт', style: TextStyle(color: kAccent)),
+                ),
               ),
             )
           else
@@ -862,7 +854,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                   title: Text(
-// === ХВОСТ ШАГА 7 ===
                     t.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -879,6 +870,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   trailing: isDown
                       ? const SizedBox(
+// === ХВОСТ ШАГА 6Б ===
                           width: 22,
                           height: 22,
                           child: CircularProgressIndicator(strokeWidth: 2, color: kAccent),
@@ -900,13 +892,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _tile(String t, String sub, IconData ic, VoidCallback tap) => GestureDetector(
         onTap: tap,
-        child: Container(
+        child: glassBox(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: kCard,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
-          ),
+          radius: 20,
+          tint: kCard,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -919,4 +908,4 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
 }
-// === КОНЕЦ ШАГА 7 (MAIN.DART ГОТОВ) ===
+// === КОНЕЦ ШАГА 6Б (MAIN.DART ГОТОВ) ===
