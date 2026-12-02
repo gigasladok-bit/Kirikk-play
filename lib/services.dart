@@ -298,3 +298,238 @@ class CacheService {
   static Future<List<Track>> load() async {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString('cached_tracks');
+    if (raw == null) return [];
+    try {
+      final list = jsonDecode(raw) as List;
+      return list
+          .map((e) => Track.fromJson(e))
+          .where((t) => t.localPath != null && File(t.localPath!).existsSync())
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> save(List<Track> tracks) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(
+        'cached_tracks', jsonEncode(tracks.map((e) => e.toJson()).toList()));
+  }
+
+  static Future<Track> download(
+      Track t, String url, Function(double) onProgress) async {
+    final dir = await getApplicationDocumentsDirectory();
+    final f = File('${dir.path}/music_${t.id}.m4a');
+    final client = http.Client();
+    try {
+      final req = http.Request('GET', Uri.parse(url));
+      req.headers['User-Agent'] =
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+      final resp = await client.send(req).timeout(const Duration(seconds: 25));
+      if (resp.statusCode >= 400) {
+        throw Exception('Ошибка сервера при скачивании (${resp.statusCode})');
+      }
+      final total = resp.contentLength ?? 1;
+      var recv = 0;
+      final sink = f.openWrite();
+      await for (final chunk in resp.stream) {
+        sink.add(chunk);
+        recv += chunk.length;
+        if (total > 0) onProgress((recv / total).clamp(0.0, 1.0));
+      }
+      await sink.close();
+
+      final size = await f.length();
+      if (size < 50 * 1024) {
+        if (await f.exists()) await f.delete();
+        throw Exception('Скачан битый файл (< 50 КБ), зеркало недоступно');
+      }
+
+      return Track(
+        id: t.id,
+        title: t.title,
+        author: t.author,
+        thumbUrl: t.thumbUrl,
+        localPath: f.path,
+      );
+    } catch (e) {
+      if (await f.exists()) await f.delete();
+      rethrow;
+    } finally {
+      client.close();
+    }
+  }
+}
+
+class SupaService {
+  static SupabaseClient get c => Supabase.instance.client;
+  static User? get user {
+    try {
+      return c.auth.currentUser;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> saveTrack(Track t) async {
+    if (user == null) return;
+    try {
+      await c.from('user_tracks').upsert({
+        'user_id': user!.id,
+        'track_id': t.id,
+        'title': t.title,
+        'author': t.author,
+      });
+    } catch (_) {}
+  }
+
+  static Future<List<Track>> loadTracks() async {
+    if (user == null) return [];
+    final data = await c.from('user_tracks').select().eq('user_id', user!.id);
+    return (data as List)
+        .map((e) => Track(
+              id: e['track_id'],
+              title: e['title'],
+              author: e['author'],
+            ))
+        .toList();
+  }
+}
+
+class AudioService extends ChangeNotifier {
+  static final AudioService instance = AudioService._();
+  AudioService._();
+
+  final AudioPlayer player = AudioPlayer();
+  List<Track> queue = [];
+  int currentIndex = -1;
+  bool isShuffle = false;
+  bool isLoadingStream = false;
+  final Set<String> downloading = {};
+  List<Track> cachedTracks = [];
+
+  Track? get current =>
+      (currentIndex >= 0 && currentIndex < queue.length) ? queue[currentIndex] : null;
+
+  Future<void> init() async {
+    try {
+      final session = await AudioSession.instance;
+      await session.configure(const AudioSessionConfiguration.music());
+    } catch (_) {}
+    cachedTracks = await CacheService.load();
+
+    player.playerStateStream.listen((state) {
+      if (state.processingState == ProcessingState.completed) next();
+      notifyListeners();
+    });
+    player.positionStream.listen((_) => notifyListeners());
+  }
+
+  Future<void> playQueue(List<Track> tracks, int index) async {
+    if (tracks.isEmpty) return;
+    queue = List.from(tracks);
+    currentIndex = index;
+    await _playCurrent();
+    notifyListeners();
+  }
+
+  Future<void> _playCurrent() async {
+    final t = current;
+    if (t == null) return;
+    isLoadingStream = true;
+    notifyListeners();
+    try {
+      await player.stop();
+      if (t.localPath != null && File(t.localPath!).existsSync()) {
+        await player.setFilePath(t.localPath!);
+      } else {
+        t.streamUrl ??= await ProxyMusicService.resolveAudioStream(t.id);
+        await player.setAudioSource(
+          AudioSource.uri(
+            Uri.parse(t.streamUrl!),
+            headers: const {
+              'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            },
+          ),
+        );
+      }
+      if (queue.length - currentIndex <= 2) _fetchRelated();
+      await player.play();
+    } catch (e) {
+      t.streamUrl = null;
+      showAppSnack('Ошибка воспроизведения: ${e.toString().replaceAll('Exception: ', '')}');
+    } finally {
+      isLoadingStream = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> downloadTrack(Track t) async {
+    if (downloading.contains(t.id)) return;
+    downloading.add(t.id);
+    notifyListeners();
+    try {
+      final url = t.streamUrl ?? await ProxyMusicService.resolveAudioStream(t.id);
+      t.streamUrl = url;
+      final saved = await CacheService.download(t, url, (_) {});
+      cachedTracks.removeWhere((item) => item.id == saved.id);
+      cachedTracks.insert(0, saved);
+      await CacheService.save(cachedTracks);
+      await SupaService.saveTrack(saved);
+      showAppSnack('Трек «${t.title}» сохранён в кэш', isError: false);
+    } catch (e) {
+      showAppSnack('Ошибка загрузки: ${e.toString().replaceAll('Exception: ', '')}');
+    } finally {
+      downloading.remove(t.id);
+      notifyListeners();
+    }
+  }
+
+  Future<void> removeCached(Track t) async {
+    if (t.localPath != null) {
+      final f = File(t.localPath!);
+      if (await f.exists()) await f.delete();
+    }
+    cachedTracks.removeWhere((e) => e.id == t.id);
+    await CacheService.save(cachedTracks);
+    notifyListeners();
+  }
+
+  Future<void> toggle() async {
+    if (player.playing) {
+      await player.pause();
+    } else {
+      await player.play();
+    }
+    notifyListeners();
+  }
+
+  Future<void> next() async {
+    if (queue.isEmpty) return;
+    currentIndex = (isShuffle && queue.length > 1)
+        ? Random().nextInt(queue.length)
+        : (currentIndex + 1) % queue.length;
+    await _playCurrent();
+    notifyListeners();
+  }
+
+  Future<void> prev() async {
+    if (queue.isEmpty) return;
+    currentIndex = (currentIndex - 1 + queue.length) % queue.length;
+    await _playCurrent();
+    notifyListeners();
+  }
+
+  Future<void> _fetchRelated() async {
+    if (current == null) return;
+    try {
+      final more = await ProxyMusicService.search('${current!.author} хиты');
+      final existingIds = queue.map((e) => e.id).toSet();
+      final fresh = more.where((e) => !existingIds.contains(e.id)).take(6);
+      queue.addAll(fresh);
+      notifyListeners();
+    } catch (_) {}
+  }
+}
+// END OF FILE
