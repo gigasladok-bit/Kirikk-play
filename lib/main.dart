@@ -9,7 +9,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -29,12 +28,12 @@ final YoutubeExplode yt = YoutubeExplode();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await JustAudioBackground.init(
-    androidNotificationChannelId: 'com.kirikk.play.channel.audio',
-    androidNotificationChannelName: 'Kirikk Play',
-    androidNotificationOngoing: true,
-  );
-  await Supabase.initialize(url: kSupabaseUrl, anonKey: kSupabaseKey);
+  try {
+    await Supabase.initialize(url: kSupabaseUrl, anonKey: kSupabaseKey)
+        .timeout(const Duration(seconds: 3));
+  } catch (e) {
+    debugPrint('SUPA INIT: $e');
+  }
   await PrefsService.load();
   await AudioService.instance.init();
   runApp(const KirikkPlayApp());
@@ -47,11 +46,22 @@ class Track {
   final String? localPath;
   String? streamUrl;
 
-  Track({required this.id, required this.title, required this.author, this.localPath, this.streamUrl});
+  Track({
+    required this.id,
+    required this.title,
+    required this.author,
+    this.localPath,
+    this.streamUrl,
+  });
 
   String get thumbnail => 'https://youtube.com';
 
-  Map<String, dynamic> toJson() => {'id': id, 'title': title, 'author': author, 'localPath': localPath};
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'author': author,
+        'localPath': localPath,
+      };
 
   factory Track.fromJson(Map<String, dynamic> j) => Track(
         id: j['id'] as String,
@@ -93,7 +103,7 @@ class PrefsService {
 
   static bool isLiked(Track t) => likedTracksJson.contains(jsonEncode(t.toJson()));
 }
-// --- ШАПКА 1 ---
+
 class CacheService {
   static Future<List<Track>> load() async {
     final p = await SharedPreferences.getInstance();
@@ -118,7 +128,8 @@ class CacheService {
     final client = http.Client();
     try {
       final req = http.Request('GET', Uri.parse(url));
-      req.headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+      req.headers['User-Agent'] =
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
       final resp = await client.send(req);
       final total = resp.contentLength ?? 1;
       var recv = 0;
@@ -138,7 +149,13 @@ class CacheService {
 
 class SupaService {
   static SupabaseClient get c => Supabase.instance.client;
-  static User? get user => c.auth.currentUser;
+  static User? get user {
+    try {
+      return c.auth.currentUser;
+    } catch (_) {
+      return null;
+    }
+  }
 
   static Future<void> saveTrack(Track t) async {
     if (user == null) return;
@@ -155,7 +172,13 @@ class SupaService {
   static Future<List<Track>> loadTracks() async {
     if (user == null) return [];
     final data = await c.from('user_tracks').select().eq('user_id', user!.id);
-    return (data as List).map((e) => Track(id: e['track_id'], title: e['title'], author: e['author'])).toList();
+    return (data as List)
+        .map((e) => Track(
+              id: e['track_id'],
+              title: e['title'],
+              author: e['author'],
+            ))
+        .toList();
   }
 }
 
@@ -170,19 +193,18 @@ class AudioService extends ChangeNotifier {
   final Set<String> downloading = {};
   List<Track> cachedTracks = [];
 
-  Track? get current => (currentIndex >= 0 && currentIndex < queue.length) ? queue[currentIndex] : null;
+  Track? get current =>
+      (currentIndex >= 0 && currentIndex < queue.length) ? queue[currentIndex] : null;
 
   Future<void> init() async {
-    final session = await AudioSession.instance;
-    await session.configure(const AudioSessionConfiguration.music());
+    try {
+      final session = await AudioSession.instance;
+      await session.configure(const AudioSessionConfiguration.music());
+    } catch (_) {}
     cachedTracks = await CacheService.load();
 
     player.playerStateStream.listen((state) {
       if (state.processingState == ProcessingState.completed) next();
-      notifyListeners();
-    });
-    player.currentIndexStream.listen((idx) {
-      if (idx != null && queue.isNotEmpty && queue.length - idx <= 2) _fetchRelated();
       notifyListeners();
     });
     player.positionStream.listen((_) => notifyListeners());
@@ -202,10 +224,7 @@ class AudioService extends ChangeNotifier {
     try {
       await player.stop();
       if (t.localPath != null && File(t.localPath!).existsSync()) {
-        await player.setAudioSource(AudioSource.file(
-          t.localPath!,
-          tag: MediaItem(id: t.id, album: 'Kirikk Play', title: t.title, artUri: Uri.parse(t.thumbnail)),
-        ));
+        await player.setFilePath(t.localPath!);
       } else {
         if (t.streamUrl == null) {
           final manifest = await yt.videos.streamsClient.getManifest(t.id);
@@ -213,17 +232,20 @@ class AudioService extends ChangeNotifier {
         }
         await player.setAudioSource(AudioSource.uri(
           Uri.parse(t.streamUrl!),
-          headers: {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'},
-          tag: MediaItem(id: t.id, album: 'Kirikk Play', title: t.title, artUri: Uri.parse(t.thumbnail)),
+          headers: const {
+            'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+          },
         ));
       }
+      if (queue.length - currentIndex <= 2) _fetchRelated();
       player.play();
     } catch (e) {
       debugPrint('PLAY ERROR: $e');
     }
   }
 
-Future<void> toggle() async {
+  Future<void> toggle() async {
     if (player.playing) {
       await player.pause();
     } else {
@@ -238,12 +260,14 @@ Future<void> toggle() async {
         ? Random().nextInt(queue.length)
         : (currentIndex + 1) % queue.length;
     await _playCurrent();
+    notifyListeners();
   }
 
   Future<void> prev() async {
     if (queue.isEmpty) return;
     currentIndex = (currentIndex - 1 + queue.length) % queue.length;
     await _playCurrent();
+    notifyListeners();
   }
 
   Future<void> _fetchRelated() async {
@@ -293,7 +317,11 @@ class KirikkPlayApp extends StatelessWidget {
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: kBg,
         primaryColor: kAccent,
-        colorScheme: const ColorScheme.dark(primary: kAccent, secondary: kAccentOrange, surface: kCard),
+        colorScheme: const ColorScheme.dark(
+          primary: kAccent,
+          secondary: kAccentOrange,
+          surface: kCard,
+        ),
       ),
       home: const MainShell(),
     );
@@ -308,10 +336,21 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _tab = 0;
+
   @override
-  void initState() {
+    void initState() {
     super.initState();
-    AudioService.instance.addListener(() => mounted ? setState(() {}) : null);
+    AudioService.instance.addListener(_onUpdate);
+  }
+
+  void _onUpdate() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    AudioService.instance.removeListener(_onUpdate);
+    super.dispose();
   }
 
   @override
@@ -356,13 +395,28 @@ class _MainShellState extends State<MainShell> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(a.current!.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                          Text(a.current!.author, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: kAccent, fontSize: 11)),
+                          Text(a.current!.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          Text(a.current!.author,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: kAccent, fontSize: 11)),
                         ],
                       ),
                     ),
-                    IconButton(icon: Icon(a.player.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 30), onPressed: a.toggle),
-                    IconButton(icon: const Icon(Icons.skip_next_rounded, size: 28), onPressed: a.next),
+                    IconButton(
+                      icon: Icon(
+                        a.player.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                        size: 30,
+                      ),
+                      onPressed: a.toggle,
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.skip_next_rounded, size: 28),
+                      onPressed: a.next,
+                    ),
                   ],
                 ),
               ),
@@ -371,15 +425,27 @@ class _MainShellState extends State<MainShell> {
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [Icons.home_rounded, Icons.search_rounded, Icons.library_music_rounded, Icons.person_rounded]
+              children: [
+                Icons.home_rounded,
+                Icons.search_rounded,
+                Icons.library_music_rounded,
+                Icons.person_rounded
+              ]
                   .asMap()
                   .entries
                   .map((e) => GestureDetector(
                         onTap: () => setState(() => _tab = e.key),
                         child: Container(
-                          padding: EdgeInsets.symmetric(horizontal: _tab == e.key ? 22 : 14, vertical: 8),
-                          decoration: BoxDecoration(color: _tab == e.key ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(24)),
-                          child: Icon(e.value, color: _tab == e.key ? Colors.black : Colors.white70),
+                          padding: EdgeInsets.symmetric(
+                              horizontal: _tab == e.key ? 22 : 14, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: _tab == e.key ? Colors.white : Colors.transparent,
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: Icon(
+                            e.value,
+                            color: _tab == e.key ? Colors.black : Colors.white70,
+                          ),
                         ),
                       ))
                   .toList(),
@@ -400,11 +466,19 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   bool loading = false;
+
   Future<void> _wave() async {
     setState(() => loading = true);
     try {
       final res = await yt.search.search('популярные треки Explicit OR Original');
-      final list = res.take(12).map((v) => Track(id: v.id.value, title: v.title, author: v.author.replaceAll(' - Topic', '').trim())).toList();
+      final list = res
+          .take(12)
+          .map((v) => Track(
+                id: v.id.value,
+                title: v.title,
+                author: v.author.replaceAll(' - Topic', '').trim(),
+              ))
+          .toList();
       if (list.isNotEmpty) await AudioService.instance.playQueue(list, 0);
     } catch (_) {}
     if (mounted) setState(() => loading = false);
@@ -420,7 +494,15 @@ class _HomeScreenState extends State<HomeScreen> {
           height: 270,
           width: double.infinity,
           decoration: BoxDecoration(
-            gradient: RadialGradient(center: Alignment.topCenter, radius: 1.2, colors: [kAccentOrange.withOpacity(0.45), kAccent.withOpacity(0.15), kBg]),
+            gradient: RadialGradient(
+              center: Alignment.topCenter,
+              radius: 1.2,
+              colors: [
+                kAccentOrange.withValues(alpha: 0.45),
+                kAccent.withValues(alpha: 0.15),
+                kBg,
+              ],
+            ),
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -433,23 +515,32 @@ class _HomeScreenState extends State<HomeScreen> {
                     CircleAvatar(
                       radius: 26,
                       backgroundColor: kAccent,
-                      child: loading ? const CircularProgressIndicator(color: Colors.black) : const Icon(Icons.play_arrow_rounded, color: Colors.black, size: 34),
+                      child: loading
+                          ? const CircularProgressIndicator(color: Colors.black)
+                          : const Icon(Icons.play_arrow_rounded, color: Colors.black, size: 34),
                     ),
                     const SizedBox(width: 12),
-                    const Text('Моя волна', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900)),
+                    const Text('Моя волна',
+                        style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900)),
                   ],
                 ),
               ),
               const SizedBox(height: 8),
-              const Text('Бесконечный поток без цензуры', style: TextStyle(color: Colors.white70)),
+              const Text('Бесконечный поток без цензуры',
+                  style: TextStyle(color: Colors.white70)),
             ],
           ),
         ),
-        const Padding(padding: EdgeInsets.all(16), child: Text('Быстрый доступ', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+        const Padding(
+          padding: EdgeInsets.all(16),
+          child: Text('Быстрый доступ',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        ),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
-            _tile('Скачанное', '${a.cachedTracks.length} треков', Icons.download_rounded, widget.onOpenCache),
+            _tile('Скачанное', '${a.cachedTracks.length} треков', Icons.download_rounded,
+                widget.onOpenCache),
             _tile('Микс дня', 'Слушать', Icons.auto_awesome_rounded, _wave),
           ],
         ),
@@ -462,7 +553,10 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Container(
           width: 150,
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), gradient: const LinearGradient(colors: [kAccent, kAccentOrange])),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            gradient: const LinearGradient(colors: [kAccent, kAccentOrange]),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -475,7 +569,6 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
 }
-// --- КОНЕЦ ЧАСТИ 1 --- 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
   @override
@@ -495,7 +588,14 @@ class _SearchScreenState extends State<SearchScreen> {
     await PrefsService.addHistory(q);
     try {
       final raw = await yt.search.search('$q Explicit OR Original');
-      res = raw.take(15).map((v) => Track(id: v.id.value, title: v.title, author: v.author.replaceAll(' - Topic', '').trim())).toList();
+      res = raw
+          .take(15)
+          .map((v) => Track(
+                id: v.id.value,
+                title: v.title,
+                author: v.author.replaceAll(' - Topic', '').trim(),
+              ))
+          .toList();
     } catch (_) {}
     if (mounted) setState(() => load = false);
   }
@@ -514,18 +614,34 @@ class _SearchScreenState extends State<SearchScreen> {
               fillColor: kCard,
               hintText: 'Треки, артисты, альбомы',
               prefixIcon: const Icon(Icons.search),
-              suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward_rounded, color: kAccent), onPressed: () => go()),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
+              suffixIcon: IconButton(
+                icon: const Icon(Icons.arrow_forward_rounded, color: kAccent),
+                onPressed: () => go(),
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(28),
+                borderSide: BorderSide.none,
+              ),
             ),
           ),
         ),
         if (load) const LinearProgressIndicator(color: kAccent),
         Expanded(
           child: res.isNotEmpty
-              ? ListView.builder(itemCount: res.length, itemBuilder: (_, i) => TrackTile(t: res[i], onTap: () => AudioService.instance.playQueue(res, i)))
+              ? ListView.builder(
+                  itemCount: res.length,
+                  itemBuilder: (_, i) => TrackTile(
+                    t: res[i],
+                    onTap: () => AudioService.instance.playQueue(res, i),
+                  ),
+                )
               : ListView(
                   children: PrefsService.searchHistory
-                      .map((h) => ListTile(leading: const Icon(Icons.history), title: Text(h), onTap: () => go(h)))
+                      .map((h) => ListTile(
+                            leading: const Icon(Icons.history),
+                            title: Text(h),
+                            onTap: () => go(h),
+                          ))
                       .toList(),
                 ),
         ),
@@ -548,23 +664,44 @@ class TrackTile extends StatelessWidget {
       onTap: onTap,
       leading: ClipRRect(
         borderRadius: BorderRadius.circular(10),
-        child: CachedNetworkImage(imageUrl: t.thumbnail, width: 48, height: 48, fit: BoxFit.cover, errorWidget: (_, __, ___) => const Icon(Icons.music_note, color: kAccent)),
+        child: CachedNetworkImage(
+          imageUrl: t.thumbnail,
+          width: 48,
+          height: 48,
+          fit: BoxFit.cover,
+          errorWidget: (_, __, ___) => const Icon(Icons.music_note, color: kAccent),
+        ),
       ),
       title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(t.author, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: kAccent, fontSize: 12)),
+      subtitle: Text(t.author,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: kAccent, fontSize: 12)),
       trailing: del
           ? IconButton(
               icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
               onPressed: () async {
-                if (t.localPath != null && File(t.localPath!).existsSync()) await File(t.localPath!).delete();
+                if (t.localPath != null && File(t.localPath!).existsSync()) {
+                  await File(t.localPath!).delete();
+                }
                 a.cachedTracks.removeWhere((e) => e.id == t.id);
                 await CacheService.save(a.cachedTracks);
                 a.notifyListeners();
               },
             )
           : a.downloading.contains(t.id)
-              ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: kAccent, strokeWidth: 2))
-              : IconButton(icon: Icon(ok ? Icons.check_circle_rounded : Icons.download_rounded, color: ok ? kAccent : Colors.white70), onPressed: () => a.downloadTrack(t)),
+              ? const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(color: kAccent, strokeWidth: 2),
+                )
+              : IconButton(
+                  icon: Icon(
+                    ok ? Icons.check_circle_rounded : Icons.download_rounded,
+                    color: ok ? kAccent : Colors.white70,
+                  ),
+                  onPressed: () => a.downloadTrack(t),
+                ),
     );
   }
 }
@@ -577,11 +714,24 @@ class CacheScreen extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(padding: const EdgeInsets.all(16), child: Text('Скачанное (${list.length})', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold))),
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text('Скачанное (${list.length})',
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+        ),
         Expanded(
           child: list.isEmpty
-              ? const Center(child: Text('В кэше пока пусто', style: TextStyle(color: Colors.white60)))
-              : ListView.builder(itemCount: list.length, itemBuilder: (_, i) => TrackTile(t: list[i], del: true, onTap: () => AudioService.instance.playQueue(list, i))),
+              ? const Center(
+                  child: Text('В кэше пока пусто', style: TextStyle(color: Colors.white60)),
+                )
+              : ListView.builder(
+                  itemCount: list.length,
+                  itemBuilder: (_, i) => TrackTile(
+                    t: list[i],
+                    del: true,
+                    onTap: () => AudioService.instance.playQueue(list, i),
+                  ),
+                ),
         ),
       ],
     );
@@ -604,9 +754,151 @@ class PlayerSheet extends StatelessWidget {
         padding: const EdgeInsets.all(20),
         child: Column(
           children: [
-            Align(alignment: Alignment.centerLeft, child: IconButton(icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 32), onPressed: () => Navigator.pop(context))),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: IconButton(
+                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 32),
+                onPressed: () => Navigator.pop(context),
+              ),
+            ),
             const Spacer(),
-            ClipRRect(borderRadius: BorderRadius.circular(20), child: CachedNetworkImage(imageUrl: t.thumbnail, width: 280, height: 280, fit: BoxFit.cover)),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: CachedNetworkImage(
+                imageUrl: t.thumbnail,
+                width: 280,
+                height: 280,
+                fit: BoxFit.cover,
+              ),
+            ),
+            const Spacer(),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(t.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                      Text(t.author, style: const TextStyle(color: kAccent)),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: Icon(
+                    PrefsService.isLiked(t)
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    color: kAccent,
+                    size: 28,
+                  ),
+                  onPressed: () async {
+                    await PrefsService.toggleLike(t);
+                    a.notifyListeners();
+                  },
+                ),
+              ],
+            ),
+            Slider(
+              value: pos.inMilliseconds.clamp(0, dur.inMilliseconds).toDouble(),
+              max: maxMs,
+              activeColor: kAccent,
+              onChanged: (v) => a.player.seek(Duration(milliseconds: v.toInt())),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.skip_previous_rounded, size: 40),
+                  onPressed: a.prev,
+                ),
+                CircleAvatar(
+                  radius: 34,
+                  backgroundColor: kAccent,
+                  child: IconButton(
+                    icon: Icon(
+                      a.player.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      color: Colors.black,
+                      size: 38,
+                    ),
+                    onPressed: a.toggle,
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.skip_next_rounded, size: 40),
+                  onPressed: a.next,
+                ),
+              ],
+            ),
+            const Spacer(),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class ProfileScreen extends StatefulWidget {
+  const ProfileScreen({super.key});
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  final emailC = TextEditingController(),
+      passC = TextEditingController(),
+      impC = TextEditingController();
+  String status = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final u = SupaService.user;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(u?.email ?? 'Профиль (Supabase)',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 10),
+          if (u == null) ...[
+            TextField(
+              controller: emailC,
+              decoration: const InputDecoration(
+                filled: true,
+                fillColor: kCard,
+                hintText: 'Email',
+              ),
+class PlayerSheet extends StatelessWidget {
+  const PlayerSheet({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final a = AudioService.instance;
+    final t = a.current;
+    if (t == null) return const SizedBox.shrink();
+    final pos = a.player.position;
+    final dur = a.player.duration ?? const Duration(seconds: 1);
+    final maxMs = dur.inMilliseconds > 0 ? dur.inMilliseconds.toDouble() : 1.0;
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: IconButton(
+                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 32),
+                onPressed: () => Navigator.pop(context),
+              ),
+            ),
+            const Spacer(),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: CachedNetworkImage(imageUrl: t.thumbnail, width: 280, height: 280, fit: BoxFit.cover),
+            ),
             const Spacer(),
             Row(
               children: [
@@ -628,12 +920,21 @@ class PlayerSheet extends StatelessWidget {
                 ),
               ],
             ),
-            Slider(value: pos.inMilliseconds.clamp(0, dur.inMilliseconds).toDouble(), max: maxMs, activeColor: kAccent, onChanged: (v) => a.player.seek(Duration(milliseconds: v.toInt()))),
+            Slider(
+              value: pos.inMilliseconds.clamp(0, dur.inMilliseconds).toDouble(),
+              max: maxMs,
+              activeColor: kAccent,
+              onChanged: (v) => a.player.seek(Duration(milliseconds: v.toInt())),
+            ),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
                 IconButton(icon: const Icon(Icons.skip_previous_rounded, size: 40), onPressed: a.prev),
-                CircleAvatar(radius: 34, backgroundColor: kAccent, child: IconButton(icon: Icon(a.player.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.black, size: 38), onPressed: a.toggle)),
+                CircleAvatar(
+                  radius: 34,
+                  backgroundColor: kAccent,
+                  child: IconButton(icon: Icon(a.player.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.black, size: 38), onPressed: a.toggle),
+                ),
                 IconButton(icon: const Icon(Icons.skip_next_rounded, size: 40), onPressed: a.next),
               ],
             ),
@@ -707,7 +1008,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 for (final t in list) {
                   await AudioService.instance.downloadTrack(t);
                 }
-                                setState(() => status = 'Готово!');
+                setState(() => status = 'Готово!');
               },
               child: const Text('Восстановить кэш из облака'),
             ),
