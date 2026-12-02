@@ -1,3 +1,6 @@
+
+// === НАЧАЛО ШАГА 8 (SCREENS.DART ЧАСТЬ 1) ===
+import 'dart:convert';
 import 'services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
@@ -211,7 +214,8 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 }
-
+// === КОНЕЦ ШАГА 8 ===
+// === НАЧАЛО ШАГА 9 (SCREENS.DART ЧАСТЬ 2) ===
 class CacheScreen extends StatefulWidget {
   const CacheScreen({super.key});
   @override
@@ -287,7 +291,7 @@ class _CacheScreenState extends State<CacheScreen> {
                 ),
                 onPressed: _importLocalFile,
                 icon: const Icon(Icons.folder_open_rounded, size: 18),
-                                label: const Text('Импорт'),
+                label: const Text('Импорт'),
               ),
             ],
           ),
@@ -501,6 +505,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       const Text('Синхронизация Supabase', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 12),
                       TextField(
+// === ХВОСТ ШАГА 9 ===
                         controller: _emailCtrl,
                         keyboardType: TextInputType.emailAddress,
                         decoration: InputDecoration(
@@ -570,7 +575,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               children: [
                 const Text('Музыка ВКонтакте', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 6),
-                const Text('Классический вход ://vk.com без ошибок URL-схем',
+                const Text('Прямой вход в ВК Музыку и импорт плейлиста в приложение',
                     style: TextStyle(color: Colors.white60, fontSize: 12)),
                 const SizedBox(height: 12),
                 ElevatedButton.icon(
@@ -592,7 +597,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 }
-
+// === КОНЕЦ ШАГА 9 ===
+// === НАЧАЛО ШАГА 10А (VK WEBVIEW) ===
 class VkWebViewScreen extends StatefulWidget {
   const VkWebViewScreen({super.key});
   @override
@@ -602,7 +608,7 @@ class VkWebViewScreen extends StatefulWidget {
 class _VkWebViewScreenState extends State<VkWebViewScreen> {
   late final WebViewController _webCtrl;
   bool _loading = true;
-  bool _redirectedToAudio = false;
+  bool _importing = false;
 
   @override
   void initState() {
@@ -610,7 +616,7 @@ class _VkWebViewScreenState extends State<VkWebViewScreen> {
     _webCtrl = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setUserAgent(
-        'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
       )
       ..setNavigationDelegate(
         NavigationDelegate(
@@ -626,19 +632,70 @@ class _VkWebViewScreenState extends State<VkWebViewScreen> {
           onPageStarted: (_) {
             if (mounted) setState(() => _loading = true);
           },
-          onPageFinished: (String url) {
+          onPageFinished: (_) {
             if (mounted) setState(() => _loading = false);
-            if (!_redirectedToAudio &&
-                (url.contains('://vk.com') ||
-                    url.contains('://vk.com') ||
-                    url == 'https://vk.com')) {
-              _redirectedToAudio = true;
-              _webCtrl.loadRequest(Uri.parse('https://vk.comaudio'));
-            }
           },
         ),
       )
-      ..loadRequest(Uri.parse('https://://vk.com'));
+      ..loadRequest(Uri.parse('https://vk.com'));
+  }
+
+  Future<void> _importFromPage() async {
+    setState(() => _importing = true);
+    try {
+      final rawResult = await _webCtrl.runJavaScriptReturningResult('''
+        (function() {
+          var tracks = [];
+          var seen = {};
+          var rows = document.querySelectorAll('.audio_row, [data-audio], [class*="AudioRow"], [class*="TrackItem"], [class*="audio_item"]');
+          rows.forEach(function(r) {
+            var titleEl = r.querySelector('.audio_row__title_inner, [class*="title"], [class*="Title"], .ai_title');
+            var authorEl = r.querySelector('.audio_row__performers, [class*="artist"], [class*="Artist"], [class*="performer"], .ai_artist');
+            var title = titleEl ? titleEl.innerText.trim() : '';
+            var author = authorEl ? authorEl.innerText.trim() : '';
+            if (title && !seen[author + '_' + title]) {
+              seen[author + '_' + title] = true;
+              tracks.push({title: title, author: author || 'ВК Музыка'});
+            }
+          });
+          return JSON.stringify(tracks);
+        })();
+      ''');
+
+      String cleaned = rawResult.toString();
+      if (cleaned.startsWith('"') && cleaned.endsWith('"')) {
+        cleaned = cleaned
+            .substring(1, cleaned.length - 1)
+            .replaceAll(r'\"', '"')
+            .replaceAll(r'\\', r'\');
+      }
+
+      final parsed = jsonDecode(cleaned);
+      if (parsed is List && parsed.isNotEmpty) {
+        final imported = <Track>[];
+        for (int i = 0; i < parsed.length; i++) {
+          final item = parsed[i];
+          if (item is Map) {
+            imported.add(Track(
+              id: 'vk_raw:${DateTime.now().millisecondsSinceEpoch}_$i',
+              title: (item['title'] ?? '').toString(),
+              author: (item['author'] ?? 'ВК Музыка').toString(),
+            ));
+          }
+        }
+        await PrefsService.saveVkTracks(imported);
+        if (mounted) {
+          showAppSnack('Импортировано треков из ВК: ${imported.length}', isError: false);
+          Navigator.of(context).pop(true);
+        }
+      } else {
+        showAppSnack('Треки не найдены. Войдите в ВК Музыку, откройте плейлист и пролистайте его');
+      }
+    } catch (e) {
+      showAppSnack('Ошибка импорта: $e');
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
   }
 
   @override
@@ -646,12 +703,35 @@ class _VkWebViewScreenState extends State<VkWebViewScreen> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: kBg,
-        title: const Text('ВКонтакте'),
+        title: const Text('ВК Музыка', style: TextStyle(fontSize: 17)),
         actions: [
           IconButton(
-            icon: const Icon(Icons.music_note_rounded, color: kAccent),
-            tooltip: 'Перейти к аудио',
-            onPressed: () => _webCtrl.loadRequest(Uri.parse('https://vk.comaudio')),
+            icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
+            tooltip: 'Обновить',
+            onPressed: () => _webCtrl.reload(),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                backgroundColor: kAccent,
+                foregroundColor: Colors.black,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: _importing ? null : _importFromPage,
+              icon: _importing
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.black),
+                    )
+                  : const Icon(Icons.download_for_offline_rounded, size: 18),
+              label: const Text('Импорт',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
           ),
         ],
       ),
@@ -668,7 +748,8 @@ class _VkWebViewScreenState extends State<VkWebViewScreen> {
     );
   }
 }
-
+// === КОНЕЦ ШАГА 10А ===
+// === НАЧАЛО ШАГА 10Б (PLAYER SHEET) ===
 class PlayerSheet extends StatefulWidget {
   const PlayerSheet({super.key});
   @override
@@ -837,4 +918,4 @@ class _PlayerSheetState extends State<PlayerSheet> {
     );
   }
 }
-// END OF FILE
+// === КОНЕЦ ШАГА 10Б (ВЕСЬ ПРОЕКТ ГОТОВ!) ===
