@@ -871,6 +871,138 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 fillColor: kCard,
                 hintText: 'Email',
               ),
+                          const SizedBox(height: 8),
+            TextField(controller: passC, obscureText: true, decoration: const InputDecoration(filled: true, fillColor: kCard, hintText: 'Пароль')),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: kAccent, foregroundColor: Colors.black),
+                  onPressed: () async {
+                    try {
+                      await SupaService.c.auth.signInWithPassword(email: emailC.text.trim(), password: passC.text.trim());
+                      setState(() {});
+                    } catch (e) {
+                      setState(() => status = '$e');
+                    }
+                  },
+                  child: const Text('Войти'),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: () async {
+                    try {
+                      await SupaService.c.auth.signUp(email: emailC.text.trim(), password: passC.text.trim());
+                      setState(() {});
+                    } catch (e) {
+                      setState(() => status = '$e');
+                    }
+                  },
+                  child: const Text('Регистрация'),
+                ),
+              ],
+            ),
+          ] else
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: kAccent, foregroundColor: Colors.black),
+              onPressed: () async {
+                setState(() => status = 'Загрузка из облака...');
+                final list = await SupaService.loadTracks();
+                for (final t in list) {
+                  await AudioService.instance.downloadTrack(t);
+                }
+                setState(() => status = 'Готово!');
+              },
+              child: const Text('Восстановить кэш из облака'),
+            ),
+          const Divider(height: 28),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(backgroundColor: kAccent, foregroundColor: Colors.black, minimumSize: const Size.fromHeight(46)),
+            onPressed: () async {
+              final res = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const VkImporter()));
+              if (res != null && res.isNotEmpty) impC.text = res;
+            },
+            icon: const Icon(Icons.login_rounded),
+            label: const Text('Забрать музыку из ВК'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final f = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['txt', 'csv']);
+              if (f != null && f.files.single.path != null) {
+                impC.text = await File(f.files.single.path!).readAsString();
+                setState(() {});
+              }
+            },
+            icon: const Icon(Icons.folder_open),
+            label: const Text('Загрузить .txt / .csv'),
+          ),
+          const SizedBox(height: 8),
+          TextField(controller: impC, maxLines: 4, decoration: const InputDecoration(filled: true, fillColor: kCard, hintText: 'Исполнитель - Название...')),
+          const SizedBox(height: 8),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: kAccentOrange, foregroundColor: Colors.black, minimumSize: const Size.fromHeight(46)),
+            onPressed: () async {
+              final lines = impC.text.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+              for (int i = 0; i < lines.length; i++) {
+                setState(() => status = 'Скачано $i из ${lines.length}');
+                final found = await yt.search.search('${lines[i]} Explicit OR Original');
+                if (found.isNotEmpty) {
+                  final v = found.first;
+                  await AudioService.instance.downloadTrack(Track(id: v.id.value, title: v.title, author: v.author.replaceAll(' - Topic', '').trim()));
+                }
+              }
+              setState(() => status = 'Импорт завершён!');
+            },
+            child: const Text('Скачать всё в кэш'),
+          ),
+          if (status.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(status, style: const TextStyle(color: kAccent))),
+        ],
+      ),
+    );
+  }
+}
+
+class VkImporter extends StatefulWidget {
+  const VkImporter({super.key});
+  @override
+  State<VkImporter> createState() => _VkImporterState();
+}
+
+class _VkImporterState extends State<VkImporter> {
+  late final WebViewController wc;
+  @override
+  void initState() {
+    super.initState();
+    wc = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setUserAgent('Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36')
+      ..loadRequest(Uri.parse('https://vk.com'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Войдите в ВК', style: TextStyle(fontSize: 15)),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              final raw = await wc.runJavaScriptReturningResult("Array.from(document.querySelectorAll('.audio_row,.AudioRow')).map(r=>(r.querySelector('.audio_row__performers,.ai_artist')?.innerText||'')+' - '+(r.querySelector('.audio_row__title_inner,.ai_title')?.innerText||'')).filter(s=>s.length>5).join('\\n')");
+              var t = raw.toString();
+              if (t.startsWith('"')) t = t.substring(1, t.length - 1).replaceAll(r'\n', '\n');
+              if (mounted) Navigator.pop(context, t);
+            },
+            child: const Text('Забрать', style: TextStyle(color: kAccent, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+      body: WebViewWidget(controller: wc),
+    );
+  }
+}
+// END
+
 class PlayerSheet extends StatelessWidget {
   const PlayerSheet({super.key});
   @override
