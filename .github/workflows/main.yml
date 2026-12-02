@@ -1,3 +1,4 @@
+# === НАЧАЛО ШАГА 1 (WORKFLOW) ===
 name: Build APK
 
 on:
@@ -28,47 +29,32 @@ jobs:
       - name: Create Android platform files
         run: flutter create . --platforms=android --project-name kirikk_play --org com.kirikk
 
-      - name: Generate K-Sound Icon and Patch Android
+      - name: Patch Android and Clean Icon
         run: |
+          pip install -q pillow
           python3 - <<'EOF'
-          import os, glob, re, struct, zlib
+          import os, glob, re
+          from PIL import Image, ImageDraw
 
-          W, H = 512, 512
-          rows = []
-          for y in range(H):
-              row = bytearray([0])
-              for x in range(W):
-                  dx, dy = x - 256, y - 256
-                  dist = (dx*dx + dy*dy) ** 0.5
-                  in_stem = (165 <= x <= 212) and (130 <= y <= 382)
-                  d_up = abs((x - 212) + (y - 256))
-                  in_up = (212 <= x <= 355) and (130 <= y <= 265) and (d_up <= 34)
-                  d_dn = abs((x - 212) - (y - 256))
-                  in_dn = (212 <= x <= 355) and (247 <= y <= 382) and (d_dn <= 34)
+          icon_candidates = glob.glob('icon.*') + glob.glob('*.png') + glob.glob('*.jpg') + glob.glob('*.jpeg')
+          src_icon = icon_candidates[0] if icon_candidates else None
 
-                  if in_stem or in_up or in_dn:
-                      r, g, b = 255, 204, 0
-                  elif 226 <= dist <= 242:
-                      r, g, b = 255, 122, 0
-                  else:
-                      r, g, b = 16, 16, 16
-                  row.extend([r, g, b, 255])
-              rows.append(bytes(row))
-
-          raw_data = b''.join(rows)
-          def png_chunk(tag, data):
-              return struct.pack('!I', len(data)) + tag + data + struct.pack('!I', zlib.crc32(tag + data) & 0xffffffff)
-
-          png_bytes = (
-              b'\x89PNG\r\n\x1a\n' +
-              png_chunk(b'IHDR', struct.pack('!IIBBBBB', W, H, 8, 6, 0, 0, 0)) +
-              png_chunk(b'IDAT', zlib.compress(raw_data, 9)) +
-              png_chunk(b'IEND', b'')
-          )
-
-          for icon_path in glob.glob('android/app/src/main/res/mipmap-*/ic_launcher.png'):
-              with open(icon_path, 'wb') as f:
-                  f.write(png_bytes)
+          if src_icon and os.path.exists(src_icon):
+              img = Image.open(src_icon).convert('RGBA')
+              w, h = img.size
+              # Берём цвет чистого тёмного фона и закрашиваем водяной знак + белые углы
+              bg_color = (11, 12, 14, 255)
+              canvas = Image.new('RGBA', (w, h), bg_color)
+              # Обрезаем 4% по краям, чтобы убрать белые скруглённые углы
+              crop_margin = int(w * 0.045)
+              cropped = img.crop((crop_margin, crop_margin, w - crop_margin, h - crop_margin))
+              cropped = cropped.resize((w, h), Image.Resampling.LANCZOS)
+              canvas.paste(cropped, (0, 0))
+              draw = ImageDraw.Draw(canvas)
+              # Закрашиваем правый нижний угол (водяной знак raphael.app)
+              draw.rectangle([int(w * 0.68), int(h * 0.86), w, h], fill=bg_color)
+              for icon_path in glob.glob('android/app/src/main/res/mipmap-*/ic_launcher.png'):
+                  canvas.resize((512, 512), Image.Resampling.LANCZOS).save(icon_path, 'PNG')
 
           for xml_icon in glob.glob('android/app/src/main/res/mipmap-anydpi-v26/*.xml'):
               os.remove(xml_icon)
@@ -142,3 +128,4 @@ jobs:
           name: K-Sound-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+# === КОНЕЦ ШАГА 1 ===
