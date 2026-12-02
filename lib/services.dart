@@ -1,4 +1,4 @@
-// === НАЧАЛО ШАГА 2 (SERVICES.DART ЧАСТЬ 1) ===
+// === НАЧАЛО ШАГА 3 (SERVICES.DART ЧАСТЬ 1) ===
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -8,13 +8,14 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-const Color kBg = Color(0xFF101010);
-const Color kCard = Color(0xFF1C1C1E);
-const Color kNavBg = Color(0xFF222224);
+const Color kBg = Color(0xFF0E0E10);
+const Color kCard = Color(0xFF1A1A1E);
+const Color kNavBg = Color(0xFF202026);
 const Color kAccent = Color(0xFFFFCC00);
 const Color kAccentOrange = Color(0xFFFF7A00);
 
@@ -59,6 +60,14 @@ class Track {
       ? thumbUrl!
       : 'https://nadeko.net';
 
+  MediaItem toMediaItem() => MediaItem(
+        id: id,
+        album: 'K-Sound',
+        title: title,
+        artist: author,
+        artUri: Uri.tryParse(thumbnail),
+      );
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'title': title,
@@ -102,9 +111,29 @@ class ProxyMusicService {
 
   static const Map<String, String> _headers = {
     'User-Agent':
-        'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
-    'Accept': 'application/json',
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+    'Accept': 'application/json, text/html',
   };
+
+  static Future<T> _firstSuccess<T>(List<Future<T>> futures) {
+    final completer = Completer<T>();
+    int remaining = futures.length;
+    if (remaining == 0) {
+      completer.completeError(Exception('Нет доступных серверов'));
+      return completer.future;
+    }
+    for (final f in futures) {
+      f.then((value) {
+        if (!completer.isCompleted) completer.complete(value);
+      }).catchError((_) {
+        remaining--;
+        if (remaining == 0 && !completer.isCompleted) {
+          completer.completeError(Exception('Все зеркала недоступны'));
+        }
+      });
+    }
+    return completer.future;
+  }
 
   static Future<List<Track>> search(String query) async {
     final encoded = Uri.encodeQueryComponent(query);
@@ -121,7 +150,7 @@ class ProxyMusicService {
     }
 
     try {
-      return await Future.any(tasks).timeout(const Duration(seconds: 8));
+      return await _firstSuccess(tasks).timeout(const Duration(seconds: 9));
     } catch (_) {
       throw Exception('Серверы музыки не ответили. Проверьте интернет или попробуйте другой запрос');
     }
@@ -129,7 +158,7 @@ class ProxyMusicService {
 
   static Future<List<Track>> _searchAudius(String host, String encoded) async {
     final uri = Uri.parse('$host/v1/tracks/search?query=$encoded&app_name=KSound');
-    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 6));
+    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 7));
     if (res.statusCode == 200) {
       final decoded = jsonDecode(utf8.decode(res.bodyBytes));
       final list = decoded is Map ? decoded['data'] : null;
@@ -159,7 +188,7 @@ class ProxyMusicService {
 
   static Future<List<Track>> _searchInvidious(String base, String encoded) async {
     final uri = Uri.parse('$base/api/v1/search?q=$encoded&type=video');
-    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 6));
+    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 7));
     if (res.statusCode == 200) {
       final data = jsonDecode(utf8.decode(res.bodyBytes));
       if (data is List && data.isNotEmpty) {
@@ -194,7 +223,7 @@ class ProxyMusicService {
 
   static Future<List<Track>> _searchPiped(String base, String encoded) async {
     final uri = Uri.parse('$base/search?q=$encoded&filter=music_songs');
-    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 6));
+    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 7));
     if (res.statusCode == 200) {
       final decoded = jsonDecode(utf8.decode(res.bodyBytes));
       final items = decoded is Map ? decoded['items'] : null;
@@ -234,7 +263,7 @@ class ProxyMusicService {
     }
 
     try {
-      return await Future.any(tasks).timeout(const Duration(seconds: 8));
+      return await _firstSuccess(tasks).timeout(const Duration(seconds: 9));
     } catch (_) {
       throw Exception('Зеркала не вернули аудиопоток для этого трека');
     }
@@ -242,7 +271,7 @@ class ProxyMusicService {
 
   static Future<String> _resolveInvidious(String base, String videoId) async {
     final uri = Uri.parse('$base/api/v1/videos/$videoId');
-    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 6));
+    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 7));
     if (res.statusCode == 200) {
       final data = jsonDecode(utf8.decode(res.bodyBytes));
       if (data is Map && data['adaptiveFormats'] is List) {
@@ -251,6 +280,7 @@ class ProxyMusicService {
         int bestBitrate = -1;
         for (final f in formats) {
           if (f is Map && (f['type']?.toString() ?? '').startsWith('audio/')) {
+// === ХВОСТ ШАГА 3 ===
             final br = int.tryParse(f['bitrate']?.toString() ?? '0') ?? 0;
             if (br > bestBitrate) {
               bestBitrate = br;
@@ -276,8 +306,7 @@ class ProxyMusicService {
 
   static Future<String> _resolvePiped(String base, String videoId) async {
     final uri = Uri.parse('$base/streams/$videoId');
-// === ХВОСТ ШАГА 2 ===
-    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 6));
+    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 7));
     if (res.statusCode == 200) {
       final data = jsonDecode(utf8.decode(res.bodyBytes));
       if (data is Map && data['audioStreams'] is List) {
@@ -290,9 +319,90 @@ class ProxyMusicService {
     }
     throw Exception('empty');
   }
+
+  static Future<List<Track>> importFromUrl(String rawUrl) async {
+    final url = rawUrl.trim();
+    if (url.isEmpty) return [];
+
+    if (url.contains('youtube.com') || url.contains('youtu.be') || url.contains('://youtube.com')) {
+      final uri = Uri.tryParse(url);
+      final listId = uri?.queryParameters['list'];
+      if (listId != null && listId.isNotEmpty) {
+        for (final base in pipedMirrors) {
+          try {
+            final res = await http
+                .get(Uri.parse('$base/playlists/$listId'), headers: _headers)
+                .timeout(const Duration(seconds: 7));
+            if (res.statusCode == 200) {
+              final data = jsonDecode(utf8.decode(res.bodyBytes));
+              final related = data is Map ? data['relatedStreams'] : null;
+              if (related is List && related.isNotEmpty) {
+                return related.map((item) {
+                  final u = item['url']?.toString() ?? '';
+                  final vid = u.contains('v=') ? u.split('v=').last : '';
+                  return Track(
+                    id: vid.isNotEmpty ? vid : 'imp_${DateTime.now().millisecondsSinceEpoch}',
+                    title: (item['title'] ?? 'Без названия').toString(),
+                    author: (item['uploaderName'] ?? 'YouTube Music').toString(),
+                    thumbUrl: item['thumbnail']?.toString(),
+                  );
+                }).toList();
+              }
+            }
+          } catch (_) {}
+        }
+      }
+    }
+
+    final res = await http.get(Uri.parse(url), headers: {
+      'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8',
+    }).timeout(const Duration(seconds: 10));
+
+    final html = utf8.decode(res.bodyBytes, allowMalformed: true);
+    final extracted = <Track>[];
+    final seen = <String>{};
+
+    final ogTitleMatch = RegExp(r'<meta[^>]+property="og:title"[^>]+content="([^"]+)"', caseSensitive: false).firstMatch(html);
+    final ogDescMatch = RegExp(r'<meta[^>]+property="og:description"[^>]+content="([^"]+)"', caseSensitive: false).firstMatch(html);
+
+    final trackRegex = RegExp(r'"title"\s*:\s*"([^"]{2,80})"[^}]{0,250}"(?:artists?|user|author)"\s*:\s*\[?\s*\{?\s*"?(?:name|username)"?\s*:\s*"([^"]{2,60})"', caseSensitive: false);
+    for (final m in trackRegex.allMatches(html)) {
+      final t = m.group(1)?.trim() ?? '';
+      final a = m.group(2)?.trim() ?? '';
+      if (t.isNotEmpty && a.isNotEmpty && !t.contains('http') && seen.add('$a-$t')) {
+        extracted.add(Track(
+          id: 'vk_raw:${DateTime.now().millisecondsSinceEpoch}_${extracted.length}',
+          title: t,
+          author: a,
+        ));
+      }
+    }
+
+    if (extracted.isNotEmpty) return extracted.take(60).toList();
+
+    if (ogTitleMatch != null) {
+      final rawTitle = ogTitleMatch.group(1)!.replaceAll('&quot;', '"').replaceAll('&#39;', "'").trim();
+      if (rawTitle.isNotEmpty) {
+        final parts = rawTitle.split(RegExp(r'\s[-–—|]\s'));
+        final author = parts.length > 1 ? parts[0].trim() : (ogDescMatch?.group(1)?.split(',').first.trim() ?? 'Импорт');
+        final title = parts.length > 1 ? parts[1].trim() : rawTitle;
+        return [
+          Track(
+            id: 'vk_raw:${DateTime.now().millisecondsSinceEpoch}_0',
+            title: title,
+            author: author,
+          )
+        ];
+      }
+    }
+
+    return [];
+  }
 }
-// === КОНЕЦ ШАГА 2 ===
-// === НАЧАЛО ШАГА 3 (SERVICES.DART ЧАСТЬ 2А) ===
+// === КОНЕЦ ШАГА 3 ===
+ // === НАЧАЛО ШАГА 4А (PREFS + CACHE + SUPA) ===
 class PrefsService {
   static List<String> searchHistory = [];
   static List<String> likedTracksJson = [];
@@ -466,8 +576,8 @@ class SupaService {
         .toList();
   }
 }
-// === КОНЕЦ ШАГА 3 ===
-// === НАЧАЛО ШАГА 4 (AUDIO SERVICE) ===
+// === КОНЕЦ ШАГА 4А ===
+// === НАЧАЛО ШАГА 4Б (AUDIO SERVICE + IQOO ISLAND) ===
 class AudioService extends ChangeNotifier {
   static final AudioService instance = AudioService._();
   AudioService._();
@@ -491,7 +601,7 @@ class AudioService extends ChangeNotifier {
     } catch (_) {}
     cachedTracks = await CacheService.load();
 
-    // Автопролистывание трека по завершении
+    // Надёжное автопролистывание трека по завершении
     player.processingStateStream.listen((procState) {
       if (procState == ProcessingState.completed && !_isAdvancing) {
         _isAdvancing = true;
@@ -524,15 +634,19 @@ class AudioService extends ChangeNotifier {
     try {
       await player.stop();
       if (t.localPath != null && File(t.localPath!).existsSync()) {
-        await player.setFilePath(t.localPath!);
+        // Передаём tag: MediaItem для островка iQOO / vivo
+        await player.setAudioSource(
+          AudioSource.file(t.localPath!, tag: t.toMediaItem()),
+        );
       } else {
         if (t.id.startsWith('vk_raw:')) {
           final found = await ProxyMusicService.search('${t.author} - ${t.title}');
-          if (found.isEmpty) throw Exception('Поток для ВК-трека не найден');
+          if (found.isEmpty) throw Exception('Поток для трека не найден');
           queue[currentIndex] = found.first;
         }
         final active = queue[currentIndex];
         active.streamUrl ??= await ProxyMusicService.resolveAudioStream(active.id);
+        // Передаём tag: MediaItem для островка iQOO / vivo
         await player.setAudioSource(
           AudioSource.uri(
             Uri.parse(active.streamUrl!),
@@ -540,6 +654,7 @@ class AudioService extends ChangeNotifier {
               'User-Agent':
                   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
             },
+            tag: active.toMediaItem(),
           ),
         );
       }
@@ -571,7 +686,7 @@ class AudioService extends ChangeNotifier {
       }
       await downloadTrack(resolved);
     } catch (e) {
-      showAppSnack('Ошибка кэширования ВК-трека: ${e.toString().replaceAll('Exception: ', '')}');
+      showAppSnack('Ошибка кэширования: ${e.toString().replaceAll('Exception: ', '')}');
     } finally {
       downloading.remove(target.id);
       notifyListeners();
@@ -645,4 +760,4 @@ class AudioService extends ChangeNotifier {
     } catch (_) {}
   }
 }
-// === КОНЕЦ ШАГА 4 (SERVICES.DART ГОТОВ) ===
+// === КОНЕЦ ШАГА 4Б (SERVICES.DART ГОТОВ) ===
