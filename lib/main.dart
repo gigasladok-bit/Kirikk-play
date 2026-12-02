@@ -6,15 +6,12 @@ import 'dart:math';
 
 import 'package:audio_session/audio_session.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:webview_flutter/webview_flutter.dart';
-import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 const Color kBg = Color(0xFF101010);
 const Color kCard = Color(0xFF1C1C1E);
@@ -22,16 +19,30 @@ const Color kNavBg = Color(0xFF222224);
 const Color kAccent = Color(0xFFFFCC00);
 const Color kAccentOrange = Color(0xFFFF7A00);
 
-const String kSupabaseUrl = 'https://supabase.co';
+const String kSupabaseUrl = 'https://ysiwwrzopslwjfkxfwif.supabase.co';
 const String kSupabaseKey = 'sb_publishable_Yf-AIZ7tSuMLQkDPBdIpHw_kZf71mph';
 
-final YoutubeExplode yt = YoutubeExplode();
+final GlobalKey<ScaffoldMessengerState> rootMessengerKey =
+    GlobalKey<ScaffoldMessengerState>();
+
+void showAppSnack(String message, {bool isError = true}) {
+  final state = rootMessengerKey.currentState;
+  if (state == null) return;
+  state.hideCurrentSnackBar();
+  state.showSnackBar(
+    SnackBar(
+      content: Text(message, style: const TextStyle(color: Colors.white)),
+      backgroundColor: isError ? const Color(0xFFB00020) : const Color(0xFF2E7D32),
+      behavior: SnackBarBehavior.floating,
+      duration: const Duration(seconds: 3),
+    ),
+  );
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
-    await Supabase.initialize(url: kSupabaseUrl, anonKey: kSupabaseKey)
-        .timeout(const Duration(seconds: 3));
+    await Supabase.initialize(url: kSupabaseUrl, anonKey: kSupabaseKey);
   } catch (e) {
     debugPrint('SUPA INIT: $e');
   }
@@ -44,6 +55,7 @@ class Track {
   final String id;
   final String title;
   final String author;
+  final String? thumbUrl;
   final String? localPath;
   String? streamUrl;
 
@@ -51,16 +63,20 @@ class Track {
     required this.id,
     required this.title,
     required this.author,
+    this.thumbUrl,
     this.localPath,
     this.streamUrl,
   });
 
-  String get thumbnail => 'https://youtube.com';
+  String get thumbnail => (thumbUrl != null && thumbUrl!.isNotEmpty)
+      ? thumbUrl!
+      : 'https://nadeko.net';
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'title': title,
         'author': author,
+        'thumbUrl': thumbUrl,
         'localPath': localPath,
       };
 
@@ -68,8 +84,171 @@ class Track {
         id: j['id'] as String,
         title: j['title'] as String,
         author: j['author'] as String,
+        thumbUrl: j['thumbUrl'] as String?,
         localPath: j['localPath'] as String?,
       );
+}
+
+class ProxyMusicService {
+  static const List<String> invidiousMirrors = [
+    'https://nadeko.net',
+    'https://nerdvpn.de',
+    'https://datura.network',
+    'https://privacyredirect.com',
+  ];
+
+  static const List<String> pipedMirrors = [
+    'https://adminforge.de',
+    'https://projectsegfau.lt',
+  ];
+
+  static const Map<String, String> _headers = {
+    'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    'Accept': 'application/json',
+  };
+
+  static Future<List<Track>> search(String query) async {
+    final encoded = Uri.encodeQueryComponent(query);
+
+    for (final base in invidiousMirrors) {
+      try {
+        final uri = Uri.parse('$base/api/v1/search?q=$encoded&type=video');
+        final res = await http
+            .get(uri, headers: _headers)
+            .timeout(const Duration(seconds: 5));
+        if (res.statusCode == 200) {
+          final data = jsonDecode(utf8.decode(res.bodyBytes));
+          if (data is List && data.isNotEmpty) {
+            final tracks = <Track>[];
+            for (final item in data) {
+              if (item is Map && item['type'] == 'video') {
+                final vid = item['videoId']?.toString() ?? '';
+                if (vid.isEmpty) continue;
+                String thumb = '$base/vi/$vid/mqdefault.jpg';
+                final thumbs = item['videoThumbnails'];
+                if (thumbs is List && thumbs.isNotEmpty) {
+                  final rawUrl = thumbs.first['url']?.toString() ?? '';
+                  if (rawUrl.startsWith('/')) {
+                    thumb = '$base$rawUrl';
+                  } else if (rawUrl.isNotEmpty && !rawUrl.contains('ytimg.com')) {
+                    thumb = rawUrl;
+                  }
+                }
+                tracks.add(Track(
+                  id: vid,
+                  title: (item['title'] ?? 'Без названия').toString(),
+                  author: (item['author'] ?? 'Неизвестен')
+                      .toString()
+                      .replaceAll(' - Topic', '')
+                      .trim(),
+                  thumbUrl: thumb,
+                ));
+              }
+            }
+            if (tracks.isNotEmpty) return tracks;
+          }
+        }
+      } catch (_) {}
+    }
+
+    for (final base in pipedMirrors) {
+      try {
+        final uri = Uri.parse('$base/search?q=$encoded&filter=music_songs');
+        final res = await http
+            .get(uri, headers: _headers)
+            .timeout(const Duration(seconds: 5));
+        if (res.statusCode == 200) {
+          final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+          final items = decoded is Map ? decoded['items'] : null;
+          if (items is List && items.isNotEmpty) {
+            final tracks = <Track>[];
+            for (final item in items) {
+              if (item is Map) {
+                final url = item['url']?.toString() ?? '';
+                final vid = url.contains('v=') ? url.split('v=').last : '';
+                if (vid.isEmpty) continue;
+                tracks.add(Track(
+                  id: vid,
+                  title: (item['title'] ?? 'Без названия').toString(),
+                  author: (item['uploaderName'] ?? 'Неизвестен').toString(),
+                  thumbUrl: item['thumbnail']?.toString(),
+                ));
+              }
+            }
+            if (tracks.isNotEmpty) return tracks;
+          }
+        }
+      } catch (_) {}
+    }
+
+    throw Exception('Не удалось подключиться к серверу музыки, проверьте интернет');
+  }
+
+  static Future<String> resolveAudioStream(String videoId) async {
+    for (final base in invidiousMirrors) {
+      try {
+        final uri = Uri.parse('$base/api/v1/videos/$videoId');
+        final res = await http
+            .get(uri, headers: _headers)
+            .timeout(const Duration(seconds: 6));
+        if (res.statusCode == 200) {
+          final data = jsonDecode(utf8.decode(res.bodyBytes));
+          if (data is Map && data['adaptiveFormats'] is List) {
+            final formats = data['adaptiveFormats'] as List;
+            Map? bestAudio;
+            int bestBitrate = -1;
+            for (final f in formats) {
+              if (f is Map) {
+                final type = f['type']?.toString() ?? '';
+                if (type.startsWith('audio/')) {
+                  final br = int.tryParse(f['bitrate']?.toString() ?? '0') ?? 0;
+                  if (br > bestBitrate) {
+                    bestBitrate = br;
+                    bestAudio = f;
+                  }
+                }
+              }
+            }
+            if (bestAudio != null && bestAudio['url'] != null) {
+              String rawUrl = bestAudio['url'].toString();
+              if (rawUrl.startsWith('/')) {
+                rawUrl = '$base$rawUrl';
+              }
+              if (rawUrl.contains('googlevideo.com')) {
+                final itag = bestAudio['itag']?.toString() ?? '140';
+                return '$base/latest_version?id=$videoId&itag=$itag&local=true';
+              }
+              return rawUrl.contains('local=true')
+                  ? rawUrl
+                  : '$rawUrl${rawUrl.contains('?') ? '&' : '?'}local=true';
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    for (final base in pipedMirrors) {
+      try {
+        final uri = Uri.parse('$base/streams/$videoId');
+        final res = await http
+            .get(uri, headers: _headers)
+            .timeout(const Duration(seconds: 6));
+        if (res.statusCode == 200) {
+          final data = jsonDecode(utf8.decode(res.bodyBytes));
+          if (data is Map && data['audioStreams'] is List) {
+            final streams = data['audioStreams'] as List;
+            if (streams.isNotEmpty) {
+              final url = streams.first['url']?.toString() ?? '';
+              if (url.isNotEmpty) return url;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    throw Exception('Зеркала не вернули аудиопоток для этого трека');
+  }
 }
 
 class PrefsService {
@@ -83,7 +262,7 @@ class PrefsService {
   }
 
   static Future<void> addHistory(String q) async {
-    if (q.isEmpty) return;
+    if (q.trim().isEmpty) return;
     searchHistory.remove(q);
     searchHistory.insert(0, q);
     if (searchHistory.length > 10) searchHistory.removeLast();
@@ -93,648 +272,26 @@ class PrefsService {
 
   static Future<void> toggleLike(Track t) async {
     final p = await SharedPreferences.getInstance();
-    final jsonStr = jsonEncode(t.toJson());
-    if (likedTracksJson.contains(jsonStr)) {
-      likedTracksJson.remove(jsonStr);
+    final idx = likedTracksJson.indexWhere((raw) {
+      try {
+        return (jsonDecode(raw) as Map)['id'] == t.id;
+      } catch (_) {
+        return false;
+      }
+    });
+    if (idx >= 0) {
+      likedTracksJson.removeAt(idx);
     } else {
-      likedTracksJson.add(jsonStr);
+      likedTracksJson.add(jsonEncode(t.toJson()));
     }
     await p.setStringList('likedTracks', likedTracksJson);
   }
 
-  static bool isLiked(Track t) => likedTracksJson.contains(jsonEncode(t.toJson()));
-}
-
-class CacheService {
-  static Future<List<Track>> load() async {
-    final p = await SharedPreferences.getInstance();
-    final raw = p.getString('cached_tracks');
-    if (raw == null) return [];
-    try {
-      final list = jsonDecode(raw) as List;
-      return list.map((e) => Track.fromJson(e)).toList();
-    } catch (_) {
-      return [];
-    }
-  }
-
-  static Future<void> save(List<Track> tracks) async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('cached_tracks', jsonEncode(tracks.map((e) => e.toJson()).toList()));
-  }
-
-  static Future<Track> download(Track t, String url, Function(double) onProgress) async {
-    final dir = await getApplicationDocumentsDirectory();
-    final f = File('${dir.path}/music_${t.id}.m4a');
-    final client = http.Client();
-    try {
-      final req = http.Request('GET', Uri.parse(url));
-      req.headers['User-Agent'] =
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
-      final resp = await client.send(req);
-      final total = resp.contentLength ?? 1;
-      var recv = 0;
-      final sink = f.openWrite();
-      await for (final chunk in resp.stream) {
-        sink.add(chunk);
-        recv += chunk.length;
-        onProgress(recv / total);
+  static bool isLiked(Track t) {
+    return likedTracksJson.any((raw) {
+      try {
+        return (jsonDecode(raw) as Map)['id'] == t.id;
+      } catch (_) {
+        return false;
       }
-      await sink.close();
-      return Track(id: t.id, title: t.title, author: t.author, localPath: f.path);
-    } finally {
-      client.close();
-    }
-  }
-}
-
-class SupaService {
-  static SupabaseClient get c => Supabase.instance.client;
-  static User? get user {
-    try {
-      return c.auth.currentUser;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static Future<void> saveTrack(Track t) async {
-    if (user == null) return;
-    try {
-      await c.from('user_tracks').upsert({
-        'user_id': user!.id,
-        'track_id': t.id,
-        'title': t.title,
-        'author': t.author,
-      });
-    } catch (_) {}
-  }
-
-  static Future<List<Track>> loadTracks() async {
-    if (user == null) return [];
-    final data = await c.from('user_tracks').select().eq('user_id', user!.id);
-    return (data as List)
-        .map((e) => Track(
-              id: e['track_id'],
-              title: e['title'],
-              author: e['author'],
-            ))
-        .toList();
-  }
-}
-
-class AudioService extends ChangeNotifier {
-  static final AudioService instance = AudioService._();
-  AudioService._();
-
-  final AudioPlayer player = AudioPlayer();
-  List<Track> queue = [];
-  int currentIndex = -1;
-  bool isShuffle = false;
-  final Set<String> downloading = {};
-  List<Track> cachedTracks = [];
-
-  Track? get current =>
-      (currentIndex >= 0 && currentIndex < queue.length) ? queue[currentIndex] : null;
-
-  Future<void> init() async {
-    try {
-      final session = await AudioSession.instance;
-      await session.configure(const AudioSessionConfiguration.music());
-    } catch (_) {}
-    cachedTracks = await CacheService.load();
-
-    player.playerStateStream.listen((state) {
-      if (state.processingState == ProcessingState.completed) next();
-      notifyListeners();
     });
-    player.positionStream.listen((_) => notifyListeners());
-  }
-
-  Future<void> playQueue(List<Track> tracks, int index) async {
-    if (tracks.isEmpty) return;
-    queue = List.from(tracks);
-    currentIndex = index;
-    await _playCurrent();
-    notifyListeners();
-  }
-
-  Future<void> _playCurrent() async {
-    final t = current;
-    if (t == null) return;
-    try {
-      await player.stop();
-      if (t.localPath != null && File(t.localPath!).existsSync()) {
-        await player.setFilePath(t.localPath!);
-      } else {
-        if (t.streamUrl == null) {
-          final manifest = await yt.videos.streamsClient.getManifest(t.id);
-          t.streamUrl = manifest.audioOnly.withHighestBitrate().url.toString();
-        }
-        await player.setAudioSource(AudioSource.uri(
-          Uri.parse(t.streamUrl!),
-          headers: const {
-            'User-Agent':
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-          },
-        ));
-      }
-      if (queue.length - currentIndex <= 2) _fetchRelated();
-      player.play();
-    } catch (e) {
-      debugPrint('PLAY ERROR: $e');
-    }
-  }
-
-  Future<void> toggle() async {
-    if (player.playing) {
-      await player.pause();
-    } else {
-      await player.play();
-    }
-    notifyListeners();
-  }
-
-  Future<void> next() async {
-    if (queue.isEmpty) return;
-    currentIndex = (isShuffle && queue.length > 1)
-        ? Random().nextInt(queue.length)
-        : (currentIndex + 1) % queue.length;
-    await _playCurrent();
-    notifyListeners();
-  }
-
-  Future<void> prev() async {
-    if (queue.isEmpty) return;
-    currentIndex = (currentIndex - 1 + queue.length) % queue.length;
-    await _playCurrent();
-    notifyListeners();
-  }
-
-  Future<void> _fetchRelated() async {
-    if (current == null) return;
-    try {
-      final v = await yt.videos.get(current!.id);
-      final rel = await yt.videos.getRelatedVideos(v);
-      if (rel != null) {
-        for (final r in rel.take(6)) {
-          if (!queue.any((q) => q.id == r.id.value)) {
-            queue.add(Track(
-              id: r.id.value,
-              title: r.title,
-              author: r.author.replaceAll(' - Topic', '').trim(),
-            ));
-          }
-        }
-        notifyListeners();
-      }
-    } catch (_) {}
-  }
-
-  Future<void> downloadTrack(Track t) async {
-    if (downloading.contains(t.id) || cachedTracks.any((e) => e.id == t.id)) return;
-    downloading.add(t.id);
-    notifyListeners();
-    try {
-      final m = await yt.videos.streamsClient.getManifest(t.id);
-      final url = m.audioOnly.withHighestBitrate().url.toString();
-      final saved = await CacheService.download(t, url, (_) {});
-      cachedTracks.insert(0, saved);
-      await CacheService.save(cachedTracks);
-      await SupaService.saveTrack(saved);
-    } catch (_) {}
-    downloading.remove(t.id);
-    notifyListeners();
-  }
-}
-
-class KirikkPlayApp extends StatelessWidget {
-  const KirikkPlayApp({super.key});
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Kirikk Play',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: kBg,
-        primaryColor: kAccent,
-        colorScheme: const ColorScheme.dark(
-          primary: kAccent,
-          secondary: kAccentOrange,
-          surface: kCard,
-        ),
-      ),
-      home: const MainShell(),
-    );
-  }
-}
-
-class MainShell extends StatefulWidget {
-  const MainShell({super.key});
-  @override
-  State<MainShell> createState() => _MainShellState();
-}
-
-class _MainShellState extends State<MainShell> {
-  int _tab = 0;
-
-  @override
-    void initState() {
-    super.initState();
-    AudioService.instance.addListener(_onUpdate);
-  }
-
-  void _onUpdate() {
-    if (mounted) setState(() {});
-  }
-
-  @override
-  void dispose() {
-    AudioService.instance.removeListener(_onUpdate);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final a = AudioService.instance;
-    final pages = [
-      HomeScreen(onOpenCache: () => setState(() => _tab = 2)),
-      const SearchScreen(),
-      const CacheScreen(),
-      const ProfileScreen(),
-    ];
-    return Scaffold(
-      body: SafeArea(child: pages[_tab]),
-      bottomNavigationBar: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (a.current != null)
-            GestureDetector(
-              onTap: () => showModalBottomSheet(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: kBg,
-                builder: (_) => const PlayerSheet(),
-              ),
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(color: kNavBg, borderRadius: BorderRadius.circular(18)),
-                child: Row(
-                  children: [
-                    ClipOval(
-                      child: CachedNetworkImage(
-                        imageUrl: a.current!.thumbnail,
-                        width: 42,
-                        height: 42,
-                        fit: BoxFit.cover,
-                        errorWidget: (_, __, ___) => const Icon(Icons.music_note, color: kAccent),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(a.current!.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                          Text(a.current!.author,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: kAccent, fontSize: 11)),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      icon: Icon(
-                        a.player.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                        size: 30,
-                      ),
-                      onPressed: a.toggle,
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.skip_next_rounded, size: 28),
-                      onPressed: a.next,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                Icons.home_rounded,
-                Icons.search_rounded,
-                Icons.library_music_rounded,
-                Icons.person_rounded
-              ]
-                  .asMap()
-                  .entries
-                  .map((e) => GestureDetector(
-                        onTap: () => setState(() => _tab = e.key),
-                        child: Container(
-                          padding: EdgeInsets.symmetric(
-                              horizontal: _tab == e.key ? 22 : 14, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: _tab == e.key ? Colors.white : Colors.transparent,
-                            borderRadius: BorderRadius.circular(24),
-                          ),
-                          child: Icon(
-                            e.value,
-                            color: _tab == e.key ? Colors.black : Colors.white70,
-                          ),
-                        ),
-                      ))
-                  .toList(),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class HomeScreen extends StatefulWidget {
-  final VoidCallback onOpenCache;
-  const HomeScreen({super.key, required this.onOpenCache});
-  @override
-  State<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _HomeScreenState extends State<HomeScreen> {
-  bool loading = false;
-
-  Future<void> _wave() async {
-    setState(() => loading = true);
-    try {
-      final res = await yt.search.search('популярные треки Explicit OR Original');
-      final list = res
-          .take(12)
-          .map((v) => Track(
-                id: v.id.value,
-                title: v.title,
-                author: v.author.replaceAll(' - Topic', '').trim(),
-              ))
-          .toList();
-      if (list.isNotEmpty) await AudioService.instance.playQueue(list, 0);
-    } catch (_) {}
-    if (mounted) setState(() => loading = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final a = AudioService.instance;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          height: 270,
-          width: double.infinity,
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: Alignment.topCenter,
-              radius: 1.2,
-              colors: [
-                kAccentOrange.withValues(alpha: 0.45),
-                kAccent.withValues(alpha: 0.15),
-                kBg,
-              ],
-            ),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              GestureDetector(
-                onTap: loading ? null : _wave,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    CircleAvatar(
-                      radius: 26,
-                      backgroundColor: kAccent,
-                      child: loading
-                          ? const CircularProgressIndicator(color: Colors.black)
-                          : const Icon(Icons.play_arrow_rounded, color: Colors.black, size: 34),
-                    ),
-                    const SizedBox(width: 12),
-                    const Text('Моя волна',
-                        style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900)),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text('Бесконечный поток без цензуры',
-                  style: TextStyle(color: Colors.white70)),
-            ],
-          ),
-        ),
-        const Padding(
-          padding: EdgeInsets.all(16),
-          child: Text('Быстрый доступ',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-        ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: [
-            _tile('Скачанное', '${a.cachedTracks.length} треков', Icons.download_rounded,
-                widget.onOpenCache),
-            _tile('Микс дня', 'Слушать', Icons.auto_awesome_rounded, _wave),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _tile(String t, String sub, IconData ic, VoidCallback tap) => GestureDetector(
-        onTap: tap,
-        child: Container(
-          width: 150,
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            gradient: const LinearGradient(colors: [kAccent, kAccentOrange]),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(ic, color: Colors.black, size: 32),
-              const SizedBox(height: 12),
-              Text(t, style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-              Text(sub, style: const TextStyle(color: Colors.black87, fontSize: 12)),
-            ],
-          ),
-        ),
-      );
-}
-class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
-  @override
-  State<SearchScreen> createState() => _SearchScreenState();
-}
-
-class _SearchScreenState extends State<SearchScreen> {
-  final ctrl = TextEditingController();
-  List<Track> res = [];
-  bool load = false;
-
-  Future<void> go([String? preset]) async {
-    final q = (preset ?? ctrl.text).trim();
-    if (q.isEmpty) return;
-    if (preset != null) ctrl.text = preset;
-    setState(() => load = true);
-    await PrefsService.addHistory(q);
-    try {
-      final raw = await yt.search.search('$q Explicit OR Original');
-      res = raw
-          .take(15)
-          .map((v) => Track(
-                id: v.id.value,
-                title: v.title,
-                author: v.author.replaceAll(' - Topic', '').trim(),
-              ))
-          .toList();
-    } catch (_) {}
-    if (mounted) setState(() => load = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: TextField(
-            controller: ctrl,
-            onSubmitted: (_) => go(),
-            decoration: InputDecoration(
-              filled: true,
-              fillColor: kCard,
-              hintText: 'Треки, артисты, альбомы',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: IconButton(
-                icon: const Icon(Icons.arrow_forward_rounded, color: kAccent),
-                onPressed: () => go(),
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(28),
-                borderSide: BorderSide.none,
-              ),
-            ),
-          ),
-        ),
-        if (load) const LinearProgressIndicator(color: kAccent),
-        Expanded(
-          child: res.isNotEmpty
-              ? ListView.builder(
-                  itemCount: res.length,
-                  itemBuilder: (_, i) => TrackTile(
-                    t: res[i],
-                    onTap: () => AudioService.instance.playQueue(res, i),
-                  ),
-                )
-              : ListView(
-                  children: PrefsService.searchHistory
-                      .map((h) => ListTile(
-                            leading: const Icon(Icons.history),
-                            title: Text(h),
-                            onTap: () => go(h),
-                          ))
-                      .toList(),
-                ),
-        ),
-      ],
-    );
-  }
-}
-
-class TrackTile extends StatelessWidget {
-  final Track t;
-  final VoidCallback onTap;
-  final bool del;
-  const TrackTile({super.key, required this.t, required this.onTap, this.del = false});
-
-  @override
-  Widget build(BuildContext context) {
-    final a = AudioService.instance;
-    final ok = a.cachedTracks.any((e) => e.id == t.id);
-    return ListTile(
-      onTap: onTap,
-      leading: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: CachedNetworkImage(
-          imageUrl: t.thumbnail,
-          width: 48,
-          height: 48,
-          fit: BoxFit.cover,
-          errorWidget: (_, __, ___) => const Icon(Icons.music_note, color: kAccent),
-        ),
-      ),
-      title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(t.author,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: kAccent, fontSize: 12)),
-      trailing: del
-          ? IconButton(
-              icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
-              onPressed: () async {
-                if (t.localPath != null && File(t.localPath!).existsSync()) {
-                  await File(t.localPath!).delete();
-                }
-                a.cachedTracks.removeWhere((e) => e.id == t.id);
-                await CacheService.save(a.cachedTracks);
-                a.notifyListeners();
-              },
-            )
-          : a.downloading.contains(t.id)
-              ? const SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(color: kAccent, strokeWidth: 2),
-                )
-              : IconButton(
-                  icon: Icon(
-                    ok ? Icons.check_circle_rounded : Icons.download_rounded,
-                    color: ok ? kAccent : Colors.white70,
-                  ),
-                  onPressed: () => a.downloadTrack(t),
-                ),
-    );
-  }
-}
-
-class CacheScreen extends StatelessWidget {
-  const CacheScreen({super.key});
-  @override
-  Widget build(BuildContext context) {
-    final list = AudioService.instance.cachedTracks;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text('Скачанное (${list.length})',
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-        ),
-        Expanded(
-          child: list.isEmpty
-              ? const Center(
-                  child: Text('В кэше пока пусто', style: TextStyle(color: Colors.white60)),
-                )
-              : ListView.builder(
-                  itemCount: list.length,
-                  itemBuilder: (_, i) => TrackTile(
-                    t: list[i],
-                    del: true,
-                    onTap: () => AudioService.instance.playQueue(list, i),
-                  ),
-                ),
-        ),
-      ],
-    );
-  }
-}
