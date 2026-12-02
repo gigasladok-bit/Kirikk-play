@@ -28,21 +28,58 @@ jobs:
       - name: Create Android platform files
         run: flutter create . --platforms=android --project-name kirikk_play --org com.kirikk
 
-      - name: Patch AndroidManifest and Gradle
+      - name: Generate K-Sound Icon and Patch Android
         run: |
           python3 - <<'EOF'
-          import os
-          import glob
-          import re
+          import os, glob, re, struct, zlib
 
-          # 1. Настройка AndroidManifest
+          W, H = 512, 512
+          rows = []
+          for y in range(H):
+              row = bytearray([0])
+              for x in range(W):
+                  dx, dy = x - 256, y - 256
+                  dist = (dx*dx + dy*dy) ** 0.5
+                  in_stem = (165 <= x <= 212) and (130 <= y <= 382)
+                  d_up = abs((x - 212) + (y - 256))
+                  in_up = (212 <= x <= 355) and (130 <= y <= 265) and (d_up <= 34)
+                  d_dn = abs((x - 212) - (y - 256))
+                  in_dn = (212 <= x <= 355) and (247 <= y <= 382) and (d_dn <= 34)
+
+                  if in_stem or in_up or in_dn:
+                      r, g, b = 255, 204, 0
+                  elif 226 <= dist <= 242:
+                      r, g, b = 255, 122, 0
+                  else:
+                      r, g, b = 16, 16, 16
+                  row.extend([r, g, b, 255])
+              rows.append(bytes(row))
+
+          raw_data = b''.join(rows)
+          def png_chunk(tag, data):
+              return struct.pack('!I', len(data)) + tag + data + struct.pack('!I', zlib.crc32(tag + data) & 0xffffffff)
+
+          png_bytes = (
+              b'\x89PNG\r\n\x1a\n' +
+              png_chunk(b'IHDR', struct.pack('!IIBBBBB', W, H, 8, 6, 0, 0, 0)) +
+              png_chunk(b'IDAT', zlib.compress(raw_data, 9)) +
+              png_chunk(b'IEND', b'')
+          )
+
+          for icon_path in glob.glob('android/app/src/main/res/mipmap-*/ic_launcher.png'):
+              with open(icon_path, 'wb') as f:
+                  f.write(png_bytes)
+
+          for xml_icon in glob.glob('android/app/src/main/res/mipmap-anydpi-v26/*.xml'):
+              os.remove(xml_icon)
+
           p = 'android/app/src/main/AndroidManifest.xml'
           if os.path.exists(p):
               with open(p, 'r') as f:
                   content = f.read()
-              
-              content = re.sub(r'android:label="[^"]*"', 'android:label="Kirikk Play"', content, count=1)
-              
+
+              content = re.sub(r'android:label="[^"]*"', 'android:label="K-Sound"', content, count=1)
+
               perms = '''
               <uses-permission android:name="android.permission.INTERNET"/>
               <uses-permission android:name="android.permission.WAKE_LOCK"/>
@@ -51,7 +88,7 @@ jobs:
               '''
               if 'android.permission.INTERNET' not in content:
                   content = re.sub(r'(<manifest[^>]*>)', r'\1' + perms, content, count=1)
-              
+
               services = '''
               <service android:name="com.ryanheise.audioservice.AudioService"
                   android:foregroundServiceType="mediaPlayback"
@@ -70,26 +107,25 @@ jobs:
               if 'com.ryanheise.audioservice.AudioService' not in content:
                   content = content.replace('</application>', services + '\n</application>')
                   if 'xmlns:tools' not in content:
-                      content = content.replace('<manifest', '<manifest xmlns:tools="http://schemas.android.com/tools"', 1)
+                      content = content.replace('<manifest', '<manifest xmlns:tools="http://android.com"', 1)
 
               with open(p, 'w') as f:
                   f.write(content)
 
-          # 2. Настройка Gradle
           for gf in glob.glob('android/app/build.gradle*'):
               with open(gf, 'r') as f:
                   g = f.read()
-              
+
               if 'ndkVersion' not in g and 'android {' in g:
                   g = g.replace('android {', 'android {\n    ndkVersion = "27.0.12077973"')
-              
+
               g = g.replace('compileSdk flutter.compileSdkVersion', 'compileSdk = 35')
               g = g.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 35')
               g = g.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 35')
 
-              g = re.sub(r'applicationId\s+"[^"]*"', 'applicationId "com.kirikk.play"', g)
-              g = re.sub(r'applicationId\s*=\s*"[^"]*"', 'applicationId = "com.kirikk.play"', g)
-              
+              g = re.sub(r'applicationId\s+"[^"]*"', 'applicationId "com.kirikk.ksound"', g)
+              g = re.sub(r'applicationId\s*=\s*"[^"]*"', 'applicationId = "com.kirikk.ksound"', g)
+
               with open(gf, 'w') as f:
                   f.write(g)
           EOF
@@ -103,6 +139,6 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: kirikk-play-apk
+          name: K-Sound-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
