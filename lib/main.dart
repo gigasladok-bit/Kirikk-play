@@ -477,3 +477,15 @@ class _HomeScreenState extends State<HomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(ic, color: kAccent, size: 28),
+              const SizedBox(height: 12),
+              Text(t,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 16)),
+              Text(sub,
+                  style: const TextStyle(color: Colors.white54, fontSize: 12)),
+            ],
+          ),
+        ),
+      );
+}
+// END OF FILE
