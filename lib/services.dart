@@ -1,3 +1,4 @@
+// === НАЧАЛО ШАГА 2 (SERVICES.DART ЧАСТЬ 1) ===
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -76,175 +77,245 @@ class Track {
 }
 
 class ProxyMusicService {
+  static const List<String> audiusHosts = [
+    'https://audius.co',
+    'https://audius.co',
+    'https://audius.co',
+    'https://monophonic.digital',
+  ];
+
   static const List<String> invidiousMirrors = [
     'https://nadeko.net',
     'https://nerdvpn.de',
     'https://datura.network',
     'https://privacyredirect.com',
+    'https://artemislena.eu',
+    'https://protokolla.fi',
   ];
 
   static const List<String> pipedMirrors = [
     'https://adminforge.de',
     'https://projectsegfau.lt',
+    'https://kavin.rocks',
+    'https://leptons.xyz',
   ];
 
   static const Map<String, String> _headers = {
     'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
     'Accept': 'application/json',
   };
 
   static Future<List<Track>> search(String query) async {
     final encoded = Uri.encodeQueryComponent(query);
+    final tasks = <Future<List<Track>>>[];
 
+    for (final host in audiusHosts) {
+      tasks.add(_searchAudius(host, encoded));
+    }
     for (final base in invidiousMirrors) {
-      try {
-        final uri = Uri.parse('$base/api/v1/search?q=$encoded&type=video');
-        final res = await http
-            .get(uri, headers: _headers)
-            .timeout(const Duration(seconds: 5));
-        if (res.statusCode == 200) {
-          final data = jsonDecode(utf8.decode(res.bodyBytes));
-          if (data is List && data.isNotEmpty) {
-            final tracks = <Track>[];
-            for (final item in data) {
-              if (item is Map && item['type'] == 'video') {
-                final vid = item['videoId']?.toString() ?? '';
-                if (vid.isEmpty) continue;
-                String thumb = '$base/vi/$vid/mqdefault.jpg';
-                final thumbs = item['videoThumbnails'];
-                if (thumbs is List && thumbs.isNotEmpty) {
-                  final rawUrl = thumbs.first['url']?.toString() ?? '';
-                  if (rawUrl.startsWith('/')) {
-                    thumb = '$base$rawUrl';
-                  } else if (rawUrl.isNotEmpty && !rawUrl.contains('ytimg.com')) {
-                    thumb = rawUrl;
-                  }
-                }
-                tracks.add(Track(
-                  id: vid,
-                  title: (item['title'] ?? 'Без названия').toString(),
-                  author: (item['author'] ?? 'Неизвестен')
-                      .toString()
-                      .replaceAll(' - Topic', '')
-                      .trim(),
-                  thumbUrl: thumb,
-                ));
-              }
-            }
-            if (tracks.isNotEmpty) return tracks;
-          }
-        }
-      } catch (_) {}
+      tasks.add(_searchInvidious(base, encoded));
     }
-
     for (final base in pipedMirrors) {
-      try {
-        final uri = Uri.parse('$base/search?q=$encoded&filter=music_songs');
-        final res = await http
-            .get(uri, headers: _headers)
-            .timeout(const Duration(seconds: 5));
-        if (res.statusCode == 200) {
-          final decoded = jsonDecode(utf8.decode(res.bodyBytes));
-          final items = decoded is Map ? decoded['items'] : null;
-          if (items is List && items.isNotEmpty) {
-            final tracks = <Track>[];
-            for (final item in items) {
-              if (item is Map) {
-                final url = item['url']?.toString() ?? '';
-                final vid = url.contains('v=') ? url.split('v=').last : '';
-                if (vid.isEmpty) continue;
-                tracks.add(Track(
-                  id: vid,
-                  title: (item['title'] ?? 'Без названия').toString(),
-                  author: (item['uploaderName'] ?? 'Неизвестен').toString(),
-                  thumbUrl: item['thumbnail']?.toString(),
-                ));
-              }
-            }
-            if (tracks.isNotEmpty) return tracks;
-          }
-        }
-      } catch (_) {}
+      tasks.add(_searchPiped(base, encoded));
     }
 
-    throw Exception('Не удалось подключиться к серверу музыки, проверьте интернет');
+    try {
+      return await Future.any(tasks).timeout(const Duration(seconds: 8));
+    } catch (_) {
+      throw Exception('Серверы музыки не ответили. Проверьте интернет или попробуйте другой запрос');
+    }
+  }
+
+  static Future<List<Track>> _searchAudius(String host, String encoded) async {
+    final uri = Uri.parse('$host/v1/tracks/search?query=$encoded&app_name=KSound');
+    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 6));
+    if (res.statusCode == 200) {
+      final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+      final list = decoded is Map ? decoded['data'] : null;
+      if (list is List && list.isNotEmpty) {
+        final tracks = <Track>[];
+        for (final item in list) {
+          if (item is Map) {
+            final id = item['id']?.toString() ?? '';
+            if (id.isEmpty) continue;
+            final user = item['user'] is Map ? item['user'] as Map : {};
+            final art = item['artwork'] is Map ? item['artwork'] as Map : {};
+            final thumb = (art['480x480'] ?? art['150x150'] ?? '').toString();
+            tracks.add(Track(
+              id: 'audius:$id',
+              title: (item['title'] ?? 'Без названия').toString(),
+              author: (user['name'] ?? 'Неизвестен').toString(),
+              thumbUrl: thumb.isNotEmpty ? thumb : null,
+              streamUrl: '$host/v1/tracks/$id/stream?app_name=KSound',
+            ));
+          }
+        }
+        if (tracks.isNotEmpty) return tracks;
+      }
+    }
+    throw Exception('empty');
+  }
+
+  static Future<List<Track>> _searchInvidious(String base, String encoded) async {
+    final uri = Uri.parse('$base/api/v1/search?q=$encoded&type=video');
+    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 6));
+    if (res.statusCode == 200) {
+      final data = jsonDecode(utf8.decode(res.bodyBytes));
+      if (data is List && data.isNotEmpty) {
+        final tracks = <Track>[];
+        for (final item in data) {
+          if (item is Map && item['type'] == 'video') {
+            final vid = item['videoId']?.toString() ?? '';
+            if (vid.isEmpty) continue;
+            String thumb = '$base/vi/$vid/mqdefault.jpg';
+            final thumbs = item['videoThumbnails'];
+            if (thumbs is List && thumbs.isNotEmpty) {
+              final rawUrl = thumbs.first['url']?.toString() ?? '';
+              if (rawUrl.startsWith('/')) {
+                thumb = '$base$rawUrl';
+              } else if (rawUrl.isNotEmpty && !rawUrl.contains('ytimg.com')) {
+                thumb = rawUrl;
+              }
+            }
+            tracks.add(Track(
+              id: vid,
+              title: (item['title'] ?? 'Без названия').toString(),
+              author: (item['author'] ?? 'Неизвестен').toString().replaceAll(' - Topic', '').trim(),
+              thumbUrl: thumb,
+            ));
+          }
+        }
+        if (tracks.isNotEmpty) return tracks;
+      }
+    }
+    throw Exception('empty');
+  }
+
+  static Future<List<Track>> _searchPiped(String base, String encoded) async {
+    final uri = Uri.parse('$base/search?q=$encoded&filter=music_songs');
+    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 6));
+    if (res.statusCode == 200) {
+      final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+      final items = decoded is Map ? decoded['items'] : null;
+      if (items is List && items.isNotEmpty) {
+        final tracks = <Track>[];
+        for (final item in items) {
+          if (item is Map) {
+            final url = item['url']?.toString() ?? '';
+            final vid = url.contains('v=') ? url.split('v=').last : '';
+            if (vid.isEmpty) continue;
+            tracks.add(Track(
+              id: vid,
+              title: (item['title'] ?? 'Без названия').toString(),
+              author: (item['uploaderName'] ?? 'Неизвестен').toString(),
+              thumbUrl: item['thumbnail']?.toString(),
+            ));
+          }
+        }
+        if (tracks.isNotEmpty) return tracks;
+      }
+    }
+    throw Exception('empty');
   }
 
   static Future<String> resolveAudioStream(String videoId) async {
+    if (videoId.startsWith('audius:')) {
+      final rawId = videoId.replaceFirst('audius:', '');
+      return '${audiusHosts.first}/v1/tracks/$rawId/stream?app_name=KSound';
+    }
+
+    final tasks = <Future<String>>[];
     for (final base in invidiousMirrors) {
-      try {
-        final uri = Uri.parse('$base/api/v1/videos/$videoId');
-        final res = await http
-            .get(uri, headers: _headers)
-            .timeout(const Duration(seconds: 6));
-        if (res.statusCode == 200) {
-          final data = jsonDecode(utf8.decode(res.bodyBytes));
-          if (data is Map && data['adaptiveFormats'] is List) {
-            final formats = data['adaptiveFormats'] as List;
-            Map? bestAudio;
-            int bestBitrate = -1;
-            for (final f in formats) {
-              if (f is Map) {
-                final type = f['type']?.toString() ?? '';
-                if (type.startsWith('audio/')) {
-                  final br = int.tryParse(f['bitrate']?.toString() ?? '0') ?? 0;
-                  if (br > bestBitrate) {
-                    bestBitrate = br;
-                    bestAudio = f;
-                  }
-                }
-              }
-            }
-            if (bestAudio != null && bestAudio['url'] != null) {
-              String rawUrl = bestAudio['url'].toString();
-              if (rawUrl.startsWith('/')) {
-                rawUrl = '$base$rawUrl';
-              }
-              if (rawUrl.contains('googlevideo.com')) {
-                final itag = bestAudio['itag']?.toString() ?? '140';
-                return '$base/latest_version?id=$videoId&itag=$itag&local=true';
-              }
-              return rawUrl.contains('local=true')
-                  ? rawUrl
-                  : '$rawUrl${rawUrl.contains('?') ? '&' : '?'}local=true';
-            }
-          }
-        }
-      } catch (_) {}
+      tasks.add(_resolveInvidious(base, videoId));
     }
-
     for (final base in pipedMirrors) {
-      try {
-        final uri = Uri.parse('$base/streams/$videoId');
-        final res = await http
-            .get(uri, headers: _headers)
-            .timeout(const Duration(seconds: 6));
-        if (res.statusCode == 200) {
-          final data = jsonDecode(utf8.decode(res.bodyBytes));
-          if (data is Map && data['audioStreams'] is List) {
-            final streams = data['audioStreams'] as List;
-            if (streams.isNotEmpty) {
-              final url = streams.first['url']?.toString() ?? '';
-              if (url.isNotEmpty) return url;
+      tasks.add(_resolvePiped(base, videoId));
+    }
+
+    try {
+      return await Future.any(tasks).timeout(const Duration(seconds: 8));
+    } catch (_) {
+      throw Exception('Зеркала не вернули аудиопоток для этого трека');
+    }
+  }
+
+  static Future<String> _resolveInvidious(String base, String videoId) async {
+    final uri = Uri.parse('$base/api/v1/videos/$videoId');
+    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 6));
+    if (res.statusCode == 200) {
+      final data = jsonDecode(utf8.decode(res.bodyBytes));
+      if (data is Map && data['adaptiveFormats'] is List) {
+        final formats = data['adaptiveFormats'] as List;
+        Map? bestAudio;
+        int bestBitrate = -1;
+        for (final f in formats) {
+          if (f is Map && (f['type']?.toString() ?? '').startsWith('audio/')) {
+            final br = int.tryParse(f['bitrate']?.toString() ?? '0') ?? 0;
+            if (br > bestBitrate) {
+              bestBitrate = br;
+              bestAudio = f;
             }
           }
         }
-      } catch (_) {}
+        if (bestAudio != null && bestAudio['url'] != null) {
+          String rawUrl = bestAudio['url'].toString();
+          if (rawUrl.startsWith('/')) rawUrl = '$base$rawUrl';
+          if (rawUrl.contains('googlevideo.com')) {
+            final itag = bestAudio['itag']?.toString() ?? '140';
+            return '$base/latest_version?id=$videoId&itag=$itag&local=true';
+          }
+          return rawUrl.contains('local=true')
+              ? rawUrl
+              : '$rawUrl${rawUrl.contains('?') ? '&' : '?'}local=true';
+        }
+      }
     }
+    throw Exception('empty');
+  }
 
-    throw Exception('Зеркала не вернули аудиопоток для этого трека');
+  static Future<String> _resolvePiped(String base, String videoId) async {
+    final uri = Uri.parse('$base/streams/$videoId');
+// === ХВОСТ ШАГА 2 ===
+    final res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 6));
+    if (res.statusCode == 200) {
+      final data = jsonDecode(utf8.decode(res.bodyBytes));
+      if (data is Map && data['audioStreams'] is List) {
+        final streams = data['audioStreams'] as List;
+        if (streams.isNotEmpty) {
+          final url = streams.first['url']?.toString() ?? '';
+          if (url.isNotEmpty) return url;
+        }
+      }
+    }
+    throw Exception('empty');
   }
 }
-
+// === КОНЕЦ ШАГА 2 ===
+// === НАЧАЛО ШАГА 3 (SERVICES.DART ЧАСТЬ 2А) ===
 class PrefsService {
   static List<String> searchHistory = [];
   static List<String> likedTracksJson = [];
+  static List<Track> vkTracks = [];
 
   static Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     searchHistory = p.getStringList('searchHistory') ?? [];
     likedTracksJson = p.getStringList('likedTracks') ?? [];
+    final rawVk = p.getString('vk_imported_tracks');
+    if (rawVk != null) {
+      try {
+        final list = jsonDecode(rawVk) as List;
+        vkTracks = list.map((e) => Track.fromJson(e)).toList();
+      } catch (_) {}
+    }
+  }
+
+  static Future<void> saveVkTracks(List<Track> tracks) async {
+    vkTracks = tracks;
+    final p = await SharedPreferences.getInstance();
+    await p.setString(
+        'vk_imported_tracks', jsonEncode(tracks.map((e) => e.toJson()).toList()));
   }
 
   static Future<void> addHistory(String q) async {
@@ -319,7 +390,7 @@ class CacheService {
   static Future<Track> download(
       Track t, String url, Function(double) onProgress) async {
     final dir = await getApplicationDocumentsDirectory();
-    final f = File('${dir.path}/music_${t.id}.m4a');
+    final f = File('${dir.path}/music_${t.id.replaceAll(':', '_')}.m4a');
     final client = http.Client();
     try {
       final req = http.Request('GET', Uri.parse(url));
@@ -395,7 +466,8 @@ class SupaService {
         .toList();
   }
 }
-
+// === КОНЕЦ ШАГА 3 ===
+// === НАЧАЛО ШАГА 4 (AUDIO SERVICE) ===
 class AudioService extends ChangeNotifier {
   static final AudioService instance = AudioService._();
   AudioService._();
@@ -405,6 +477,7 @@ class AudioService extends ChangeNotifier {
   int currentIndex = -1;
   bool isShuffle = false;
   bool isLoadingStream = false;
+  bool _isAdvancing = false;
   final Set<String> downloading = {};
   List<Track> cachedTracks = [];
 
@@ -418,10 +491,20 @@ class AudioService extends ChangeNotifier {
     } catch (_) {}
     cachedTracks = await CacheService.load();
 
-    player.playerStateStream.listen((state) {
-      if (state.processingState == ProcessingState.completed) next();
+    // Автопролистывание трека по завершении
+    player.processingStateStream.listen((procState) {
+      if (procState == ProcessingState.completed && !_isAdvancing) {
+        _isAdvancing = true;
+        next().whenComplete(() {
+          Future.delayed(const Duration(milliseconds: 400), () {
+            _isAdvancing = false;
+          });
+        });
+      }
       notifyListeners();
     });
+
+    player.playingStream.listen((_) => notifyListeners());
     player.positionStream.listen((_) => notifyListeners());
   }
 
@@ -443,10 +526,16 @@ class AudioService extends ChangeNotifier {
       if (t.localPath != null && File(t.localPath!).existsSync()) {
         await player.setFilePath(t.localPath!);
       } else {
-        t.streamUrl ??= await ProxyMusicService.resolveAudioStream(t.id);
+        if (t.id.startsWith('vk_raw:')) {
+          final found = await ProxyMusicService.search('${t.author} - ${t.title}');
+          if (found.isEmpty) throw Exception('Поток для ВК-трека не найден');
+          queue[currentIndex] = found.first;
+        }
+        final active = queue[currentIndex];
+        active.streamUrl ??= await ProxyMusicService.resolveAudioStream(active.id);
         await player.setAudioSource(
           AudioSource.uri(
-            Uri.parse(t.streamUrl!),
+            Uri.parse(active.streamUrl!),
             headers: const {
               'User-Agent':
                   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
@@ -461,6 +550,30 @@ class AudioService extends ChangeNotifier {
       showAppSnack('Ошибка воспроизведения: ${e.toString().replaceAll('Exception: ', '')}');
     } finally {
       isLoadingStream = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> playVkTrack(List<Track> vkList, int index) async {
+    await playQueue(vkList, index);
+  }
+
+  Future<void> downloadVkTrack(Track target) async {
+    if (downloading.contains(target.id)) return;
+    downloading.add(target.id);
+    notifyListeners();
+    try {
+      Track resolved = target;
+      if (target.id.startsWith('vk_raw:')) {
+        final found = await ProxyMusicService.search('${target.author} - ${target.title}');
+        if (found.isEmpty) throw Exception('Трек не найден на серверах');
+        resolved = found.first;
+      }
+      await downloadTrack(resolved);
+    } catch (e) {
+      showAppSnack('Ошибка кэширования ВК-трека: ${e.toString().replaceAll('Exception: ', '')}');
+    } finally {
+      downloading.remove(target.id);
       notifyListeners();
     }
   }
@@ -532,4 +645,4 @@ class AudioService extends ChangeNotifier {
     } catch (_) {}
   }
 }
-// END OF FILE
+// === КОНЕЦ ШАГА 4 (SERVICES.DART ГОТОВ) ===
