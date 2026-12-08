@@ -559,6 +559,7 @@ class _VkDualImportSheetState extends State<VkDualImportSheet> {
     );
   }
 }
+class ProfileScreen extends StatelessWidget {
 
   final void Function(String title, List<Track> tracks) onOpenPlaylist;
 
