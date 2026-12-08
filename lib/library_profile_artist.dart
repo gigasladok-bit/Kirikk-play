@@ -489,7 +489,7 @@ class _VkDualImportSheetState extends State<VkDualImportSheet> {
       );
     }
 
-    return Padding(
+     return Padding(
       padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(context).viewInsets.bottom + 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -555,9 +555,11 @@ class _VkDualImportSheetState extends State<VkDualImportSheet> {
             ),
           ),
         ],
-        // === НАЧАЛО ЧАСТИ 7Б ===
-// ЭКРАН 5: Профиль пользователя
-class ProfileScreen extends StatelessWidget {
+      ),
+    );
+  }
+}
+
   final void Function(String title, List<Track> tracks) onOpenPlaylist;
 
   const ProfileScreen({super.key, required this.onOpenPlaylist});
