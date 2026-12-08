@@ -1,7 +1,6 @@
 // === НАЧАЛО MODELS.DART ===
 import 'package:flutter/material.dart';
 
-// Палитра Nothing OS: матовый чёрный, графит, белый и фирменный сигнальный красный
 const Color kNothingBg = Color(0xFF0B0B0D);
 const Color kNothingCard = Color(0xFF151518);
 const Color kNothingCardAlt = Color(0xFF1E1E22);
@@ -34,8 +33,7 @@ class Track {
     this.isUncensoredOrig = true,
     this.likesCount = 1280,
     this.commentsCount = 64,
-    this.lyrics =
-        'Ночной город светится огнями,\nМузыка ведёт нас за собой,\nВ наушниках пульсирует бит,\nМы остаёмся сами собой...',
+    this.lyrics = 'Ночной город светится огнями,\nМузыка ведёт нас за собой...',
   });
 
   Map<String, dynamic> toJson() => {
@@ -115,11 +113,11 @@ class ChatMessageItem {
 
 class NothingPresets {
   static const List<Color> coverGlows = [
-    Color(0xFFD71921), // Nothing Signal Red
-    Color(0xFF7A2828), // Глубокий бордовый
-    Color(0xFF5C3A2E), // Тёплый графитово-терракотовый
-    Color(0xFF3E3E46), // Холодный титан
-    Color(0xFF6B2D3E), // Сливовый неон
+    Color(0xFFD71921),
+    Color(0xFF7A2828),
+    Color(0xFF5C3A2E),
+    Color(0xFF3E3E46),
+    Color(0xFF6B2D3E),
   ];
 
   static final List<Track> initialTracks = [
@@ -166,7 +164,7 @@ class NothingPresets {
       sender: 'Артём',
       handle: '@tema_beat',
       time: '21:14',
-      text: 'Зацени оригинал без цензуры, качает нереально 🔥',
+      text: 'Зацени оригинал без цензуры, качает нереально',
       attachedTrack: initialTracks[0],
     ),
     ChatMessageItem(
