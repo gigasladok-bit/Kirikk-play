@@ -1,5 +1,5 @@
-# === НАЧАЛО ШАГА 2 (WORKFLOW) ===
-name: Build APK
+# === НАЧАЛО WORKFLOW ===
+name: Build Universal APK
 
 on:
   push:
@@ -27,36 +27,53 @@ jobs:
           cache: true
 
       - name: Create Android platform files
-        run: flutter create . --platforms=android --project-name kirikk_play --org com.kirikk
+        run: flutter create . --platforms=android --project-name kirikk_play --org com.kirikk.ksound
 
-      - name: Patch Android, iQOO Island and Clean Icon
+      - name: Patch Android, Dynamic Island, Universal ABI and Icon
         run: |
-          pip install -q pillow
+          pip install pillow
           python3 - <<'EOF'
           import os, glob, re
           from PIL import Image, ImageDraw
 
-          icon_candidates = [
-              p for p in glob.glob('**/*.*', recursive=True)
-              if p.lower().endswith(('.png', '.jpg', '.jpeg', '.webp'))
-              and not p.startswith(('android/', 'build/', '.'))
-          ]
-          print("FOUND ICONS:", icon_candidates)
-          src_icon = icon_candidates[0] if icon_candidates else None
-
-          if src_icon and os.path.exists(src_icon):
-              img = Image.open(src_icon).convert('RGBA')
+          if os.path.exists('icon.png'):
+              img = Image.open('icon.png').convert('RGB')
               w, h = img.size
-              bg_color = (11, 12, 14, 255)
-              canvas = Image.new('RGBA', (w, h), bg_color)
-              crop_margin = int(w * 0.045)
-              cropped = img.crop((crop_margin, crop_margin, w - crop_margin, h - crop_margin))
-              cropped = cropped.resize((w, h), Image.Resampling.LANCZOS)
-              canvas.paste(cropped, (0, 0))
-              draw = ImageDraw.Draw(canvas)
-              draw.rectangle([int(w * 0.68), int(h * 0.86), w, h], fill=bg_color)
-              for icon_path in glob.glob('android/app/src/main/res/mipmap-*/ic_launcher.png'):
-                  canvas.resize((512, 512), Image.Resampling.LANCZOS).save(icon_path, 'PNG')
+              margin_x, margin_y = int(w * 0.08), int(h * 0.08)
+              img = img.crop((margin_x, margin_y, w - margin_x, h - margin_y))
+              img = img.resize((1024, 1024), Image.Resampling.LANCZOS)
+              bg_color = img.getpixel((60, 60))
+              draw = ImageDraw.Draw(img)
+              draw.rectangle([620, 880, 1024, 1024], fill=bg_color)
+          else:
+              img = Image.new('RGB', (1024, 1024), (11, 11, 13))
+              draw = ImageDraw.Draw(img)
+              pattern = [
+                  "11000011",
+                  "11000110",
+                  "11001100",
+                  "11011000",
+                  "11110000",
+                  "11011000",
+                  "11001100",
+                  "11000110",
+                  "11000011",
+              ]
+              step = 68
+              start_x = (1024 - 8 * step) // 2
+              start_y = (1024 - 9 * step) // 2
+              for r, row in enumerate(pattern):
+                  for c, ch in enumerate(row):
+                      cx = start_x + c * step + step // 2
+                      cy = start_y + r * step + step // 2
+                      if ch == '1':
+                          draw.ellipse([cx-24, cy-24, cx+24, cy+24], fill=(255, 255, 255))
+                      else:
+                          draw.ellipse([cx-8, cy-8, cx+8, cy+8], fill=(35, 35, 40))
+              draw.ellipse([830, 830, 890, 890], fill=(215, 25, 33))
+
+          for icon_path in glob.glob('android/app/src/main/res/mipmap-*/ic_launcher.png'):
+              img.save(icon_path, 'PNG')
 
           for xml_icon in glob.glob('android/app/src/main/res/mipmap-anydpi-v26/*.xml'):
               os.remove(xml_icon)
@@ -65,35 +82,32 @@ jobs:
           if os.path.exists(p):
               with open(p, 'r') as f:
                   content = f.read()
-
               content = re.sub(r'android:label="[^"]*"', 'android:label="K-Sound"', content, count=1)
-
-              # Включаем AudioServiceActivity для работы островка на iQOO / vivo
-              content = content.replace(
-                  'android:name=".MainActivity"',
-                  'android:name="com.ryanheise.audioservice.AudioServiceActivity"'
-              )
-
               perms = '''
               <uses-permission android:name="android.permission.INTERNET"/>
               <uses-permission android:name="android.permission.WAKE_LOCK"/>
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
               '''
               if 'android.permission.INTERNET' not in content:
                   content = re.sub(r'(<manifest[^>]*>)', r'\1' + perms, content, count=1)
-
+              content = content.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
+              content = content.replace(
+                  'android:name=".MainActivity"',
+                  'android:name="com.ryanheise.audioservice.AudioServiceActivity"'
+              )
               services = '''
-              <service android:name="com.ryanheise.audioservice.AudioService"
+              <service
+                  android:name="com.ryanheise.audioservice.AudioService"
                   android:foregroundServiceType="mediaPlayback"
-                  android:exported="true" tools:ignore="Instantiatable">
+                  android:exported="true">
                   <intent-filter>
                       <action android:name="android.media.browse.MediaBrowserService" />
                   </intent-filter>
               </service>
-              <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver"
-                  android:exported="true" tools:ignore="Instantiatable">
+              <receiver
+                  android:name="com.ryanheise.audioservice.MediaButtonReceiver"
+                  android:exported="true">
                   <intent-filter>
                       <action android:name="android.intent.action.MEDIA_BUTTON" />
                   </intent-filter>
@@ -101,26 +115,18 @@ jobs:
               '''
               if 'com.ryanheise.audioservice.AudioService' not in content:
                   content = content.replace('</application>', services + '\n</application>')
-                  if 'xmlns:tools' not in content:
-                      content = content.replace('<manifest', '<manifest xmlns:tools="http://android.com"', 1)
-
               with open(p, 'w') as f:
                   f.write(content)
 
           for gf in glob.glob('android/app/build.gradle*'):
               with open(gf, 'r') as f:
                   g = f.read()
-
-              if 'ndkVersion' not in g and 'android {' in g:
-                  g = g.replace('android {', 'android {\n    ndkVersion = "27.0.12077973"')
-
-              g = g.replace('compileSdk flutter.compileSdkVersion', 'compileSdk = 35')
-              g = g.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 35')
-              g = g.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 35')
-
-              g = re.sub(r'applicationId\s+"[^"]*"', 'applicationId "com.kirikk.ksound"', g)
-              g = re.sub(r'applicationId\s*=\s*"[^"]*"', 'applicationId = "com.kirikk.ksound"', g)
-
+              g = g.replace('compileSdk flutter.compileSdkVersion', 'compileSdk = 34')
+              g = g.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 34')
+              g = g.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 34')
+              g = g.replace('targetSdk flutter.targetSdkVersion', 'targetSdk = 34')
+              g = g.replace('targetSdk = flutter.targetSdkVersion', 'targetSdk = 34')
+              g = g.replace('targetSdkVersion flutter.targetSdkVersion', 'targetSdkVersion 34')
               with open(gf, 'w') as f:
                   f.write(g)
           EOF
@@ -128,13 +134,13 @@ jobs:
       - name: Flutter pub get
         run: flutter pub get
 
-      - name: Build release APK
-        run: flutter build apk --release
+      - name: Build Universal Release APK (arm64 + arm32 + x86_64)
+        run: flutter build apk --release --target-platform android-arm,android-arm64,android-x64
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: K-Sound-apk
+          name: K-Sound-Universal-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
-# === КОНЕЦ ШАГА 2 ===
+# === КОНЕЦ WORKFLOW ===
