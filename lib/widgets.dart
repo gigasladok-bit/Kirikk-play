@@ -3,11 +3,7 @@ import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'engine.dart';
-import 'models.dart' show Track;
-const Color kNothingCard = Color(0xFF151518);
-const Color kNothingCardAlt = Color(0xFF1E1E22);
-const Color kNothingRed = Color(0xFFD71921);
-const Color kNothingBorder = Color(0x1FFFFFFF);
+import 'models.dart';
 
 class NothingGlass extends StatelessWidget {
   final Widget child;
