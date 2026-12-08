@@ -1151,5 +1151,5 @@ class _KChatSheetState extends State<KChatSheet> {
       ),
     );
   }
-}
+
 // === КОНЕЦ ЧАСТИ 7А ===
