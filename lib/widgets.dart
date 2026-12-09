@@ -5,11 +5,9 @@ import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
-import 'engine.dart';
 import 'models.dart';
 
 // ────────────────────────── NothingGlass ──────────────────────────
-// Матовое размытое стекло с тонкой обводкой Nothing OS.
 class NothingGlass extends StatelessWidget {
   final Widget child;
   final double blur;
@@ -61,7 +59,6 @@ class NothingGlass extends StatelessWidget {
 }
 
 // ────────────────────────── BouncyTap ──────────────────────────
-// Пружинящее нажатие: AnimatedScale 1.0 → 0.94 → 1.0.
 class BouncyTap extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
@@ -110,7 +107,6 @@ class _BouncyTapState extends State<BouncyTap> {
 }
 
 // ────────────────────────── TrackCoverBox ──────────────────────────
-// Квадратная обложка трека с плейсхолдером и лёгкой тенью.
 class TrackCoverBox extends StatelessWidget {
   final String? url;
   final double size;
@@ -185,7 +181,6 @@ class TrackCoverBox extends StatelessWidget {
 }
 
 // ────────────────────────── MatrixBadgeIcon ──────────────────────────
-// Матричная буква K в стиле Nothing OS с красной LED-точкой.
 class MatrixBadgeIcon extends StatelessWidget {
   final double size;
   final String letter;
@@ -257,10 +252,8 @@ class MatrixBadgeIcon extends StatelessWidget {
     );
   }
 }
-// === ПРОДОЛЖЕНИЕ lib/widgets.dart (Часть Б) ===
 
 // ────────────────────────── LiveEqualizerDots ──────────────────────────
-// 3-полосный живой эквалайзер (Nothing-style LED).
 class LiveEqualizerDots extends StatefulWidget {
   final bool playing;
   final Color color;
@@ -347,7 +340,6 @@ class _LiveEqualizerDotsState extends State<LiveEqualizerDots>
 }
 
 // ────────────────────────── KIslandPill ──────────────────────────
-// Верхний встроенный островок K-Island в стиле Nothing OS.
 class KIslandPill extends StatelessWidget {
   final Track? track;
   final bool isPlaying;
@@ -445,7 +437,6 @@ class KIslandPill extends StatelessWidget {
 }
 
 // ────────────────────────── MarqueeLine ──────────────────────────
-// Бегущая строка (для названия трека и артиста).
 class MarqueeLine extends StatefulWidget {
   final String text;
   final TextStyle? style;
@@ -526,7 +517,6 @@ class _MarqueeLineState extends State<MarqueeLine>
 }
 
 // ────────────────────────── NothingTrackRow ──────────────────────────
-// Строка трека: обложка, название, артист, бейджи, лайк, меню.
 class NothingTrackRow extends StatelessWidget {
   final Track track;
   final int? number;
