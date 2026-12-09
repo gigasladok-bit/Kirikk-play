@@ -1,4 +1,4 @@
-// === НАЧАЛО .github/workflows/main.yml ===
+
 name: Build K-Sound Universal APK
 
 on:
@@ -175,4 +175,3 @@ jobs:
           name: K-Sound-Universal-apk
           path: build/app/outputs/flutter-apk/K-Sound-Universal.apk
           if-no-files-found: error
-// === КОНЕЦ .github/workflows/main.yml ===
