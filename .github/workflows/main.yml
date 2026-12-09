@@ -1,4 +1,3 @@
-
 name: Build K-Sound Universal APK
 
 on:
@@ -30,6 +29,13 @@ jobs:
 
       - name: Flutter & Dart versions
         run: flutter --version
+
+      - name: Fix icon.png format
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick
+          convert icon.png -define png:color-type=6 icon.png
+          echo "icon.png successfully converted."
 
       - name: Generate Android scaffold in temp dir
         run: |
