@@ -2,7 +2,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
@@ -199,6 +198,9 @@ class KSoundIslandHandler extends BaseAudioHandler with QueueHandler, SeekHandle
   }
 
   final AudioPlayer _player = AudioPlayer();
+  // ВОЗВРАЩАЕМ ГЕТТЕР, НА КОТОРЫЙ РУГАЛСЯ КОМПИЛЯТОР
+  AudioPlayer get player => _player;
+  
   List<Track> _currentTracks = <Track>[];
 
   AudioProcessingState _mapProcessingState(ProcessingState s) {
@@ -320,7 +322,6 @@ class AppEngine extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ТЕПЕРЬ ТВОЙ НИК 'kirikk' ДОСТУПЕН ДЛЯ РЕГИСТРАЦИИ!
   static const List<String> _bannedUsernames = ['admin', 'ksound', 'support', 'root', 'moderator'];
 
   Future<String?> registerUser(String newNick, String rawUsername) async {
