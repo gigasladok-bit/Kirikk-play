@@ -601,7 +601,6 @@ class _LibraryScreenState extends State<LibraryScreen>
 }
 
 // ────────────────────────── VkDualImportSheet ──────────────────────────
-// Двойной импорт ВК: (1) по ссылке, (2) через WebView "Моя музыка".
 class VkDualImportSheet extends StatefulWidget {
   final AppEngine engine;
   const VkDualImportSheet({super.key, required this.engine});
@@ -699,10 +698,6 @@ class _VkDualImportSheetState extends State<VkDualImportSheet>
 
   void _parseGrabbed(String json) {
     try {
-      final dynamic raw = json;
-      // jsonDecode недоступен без импорта dart:convert, поэтому используем простой парсер:
-      // но у нас импорт dart:convert не запрещён? По ТЗ — только конкретные импорты.
-      // Обойдёмся регуляркой — безопасно и без импортов.
       final RegExp re = RegExp(r'"p":"([^"]*)","t":"([^"]+)"');
       final List<Track> fresh = <Track>[];
       for (final Match m in re.allMatches(json)) {
@@ -1099,9 +1094,6 @@ class _VkDualImportSheetState extends State<VkDualImportSheet>
     );
   }
 }
-
-// === ПРОДОЛЖЕНИЕ В ЧАСТИ Б (ProfileScreen) ===
-// === ПРОДОЛЖЕНИЕ lib/library_profile_artist.dart (Часть Б) ===
 
 // ────────────────────────── Экран 5: Профиль ──────────────────────────
 class ProfileScreen extends StatelessWidget {
@@ -1965,9 +1957,6 @@ class ProfileScreen extends StatelessWidget {
   }
 }
 
-// === ПРОДОЛЖЕНИЕ В ЧАСТИ В (ArtistPageSheet + KChatSheet) ===
-// === ПРОДОЛЖЕНИЕ lib/library_profile_artist.dart (Часть В) ===
-
 // ────────────────────────── Экран 6: Страница артиста ──────────────────────────
 Future<void> showArtistPage(
   BuildContext context,
@@ -2022,7 +2011,6 @@ class _ArtistPageSheetState extends State<ArtistPageSheet> {
     final ArtistProfile? prof = await e.loadArtist(widget.artistName);
     final List<Track> found =
         await e.catalog.searchMp3(widget.artistName, limit: 8);
-    // Обогащаем обложками
     final List<Track> enriched = <Track>[];
     for (int i = 0; i < found.length; i++) {
       Track t = found[i];
