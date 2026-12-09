@@ -1,560 +1,511 @@
-// === НАЧАЛО PLAYER_AND_FILTERS.DART ===
+// === НАЧАЛО lib/player_and_filters.dart ===
+import 'dart:math';
+
 import 'package:flutter/material.dart';
+
 import 'engine.dart';
 import 'models.dart';
 import 'widgets.dart';
 
-// ЭКРАН 2: Шторка «Настройка рекомендаций»
-void showRecommendationFilterSheet(BuildContext context) {
-  showModalBottomSheet(
+// ────────────────────────── Утилита: градиент под обложку ──────────────────────────
+// Извлекаем "средний" оттенок из обложки через хэш строки URL (быстро, без image package).
+// Для реального доминирующего цвета нужен image-анализ; здесь — стабильный и всегда
+// контрастный Nothing-фон, чтобы плавно переливался.
+List<Color> coverGradient(String? coverUrl, {bool dark = true}) {
+  final String seed = coverUrl ?? 'ksound';
+  int h = 0;
+  for (int i = 0; i < seed.length; i++) {
+    h = (h * 31 + seed.codeUnitAt(i)) & 0x7fffffff;
+  }
+  final double hue = (h % 360).toDouble();
+  final double sat = dark ? 0.45 : 0.55;
+  final double light1 = dark ? 0.16 : 0.30;
+  final double light2 = dark ? 0.04 : 0.10;
+  final Color c1 = HSLColor.fromAHSL(1.0, hue, sat, light1).toColor();
+  final Color c2 = HSLColor.fromAHSL(1.0, (hue + 22) % 360, sat * 0.75, light2)
+      .toColor();
+  return <Color>[c1, c2, kNothingBg];
+}
+
+// ────────────────────────── Экран 2: Фильтр рекомендаций ──────────────────────────
+Future<void> showRecommendationFilterSheet(BuildContext context, AppEngine e) {
+  return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (ctx) {
-      return StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final engine = AppEngine.instance;
-          final activities = [
-            ('Просыпаюсь', Icons.wb_sunny_outlined),
-            ('В дороге', Icons.directions_car_outlined),
-            ('Гуляю', Icons.directions_walk_rounded),
-            ('Работаю', Icons.laptop_mac_rounded),
-            ('Тренируюсь', Icons.fitness_center_rounded),
-            ('Бегаю', Icons.directions_run_rounded),
-            ('Вечеринка', Icons.nightlife_rounded),
-            ('Засыпаю', Icons.nights_stay_outlined),
-          ];
-          final includes = ['Любимое', 'Незнакомое', 'Популярное'];
-          final moods = ['Бодрое', 'Весёлое', 'Спокойное'];
-
-          return Container(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
-            decoration: const BoxDecoration(
-              color: Color(0xFF121215),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-              border: Border(top: BorderSide(color: kNothingBorder)),
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.white24,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'НАСТРОЙКА ПОТОКА',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.2,
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () {
-                          setModalState(() {
-                            engine.selectedActivity = 'В дороге';
-                            engine.selectedFilter = 'Любимое';
-                            engine.selectedMood = 'Бодрое';
-                          });
-                        },
-                        child: const Text(
-                          'Сбросить',
-                          style: TextStyle(color: kNothingRed, fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Занятие',
-                    style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 10),
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: activities.length,
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 4,
-                      mainAxisSpacing: 8,
-                      crossAxisSpacing: 8,
-                      childAspectRatio: 0.92,
-                    ),
-                    itemBuilder: (_, i) {
-                      final item = activities[i];
-                      final selected = engine.selectedActivity == item.$1;
-                      return GestureDetector(
-                        onTap: () => setModalState(() => engine.selectedActivity = item.$1),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: selected ? kNothingRed.withValues(alpha: 0.2) : kNothingCard,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(
-                              color: selected ? kNothingRed : kNothingBorder,
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                item.$2,
-                                color: selected ? kNothingRed : Colors.white70,
-                                size: 22,
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                item.$1,
-                                textAlign: TextAlign.center,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: selected ? Colors.white : Colors.white70,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 18),
-                  const Text(
-                    'Что включать',
-                    style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 8),
-                  ...includes.map((opt) {
-                    final checked = engine.selectedFilter == opt;
-                    return GestureDetector(
-                      onTap: () => setModalState(() => engine.selectedFilter = opt),
-                      child: Container(
-                        margin: const EdgeInsets.only(bottom: 6),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                        decoration: BoxDecoration(
-                          color: kNothingCard,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: checked ? kNothingRed.withValues(alpha: 0.6) : kNothingBorder,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(opt, style: const TextStyle(color: Colors.white, fontSize: 14)),
-                            Icon(
-                              checked ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
-                              color: checked ? kNothingRed : Colors.white30,
-                              size: 20,
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'Настроение',
-                    style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: moods.map((m) {
-                      final active = engine.selectedMood == m;
-                      return Expanded(
-                        child: GestureDetector(
-                          onTap: () => setModalState(() => engine.selectedMood = m),
-                          child: Container(
-                            margin: EdgeInsets.only(right: m == moods.last ? 0 : 8),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            decoration: BoxDecoration(
-                              color: active ? kNothingRed : kNothingCard,
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(color: active ? kNothingRed : kNothingBorder),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              m,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: Colors.black,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                      ),
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        engine.startRecommendationsFlow();
-                      },
-                      child: const Text(
-                        'Готово',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      );
-    },
+    barrierColor: Colors.black.withValues(alpha: 0.72),
+    builder: (BuildContext ctx) => _RecFilterSheet(engine: e),
   );
 }
 
-// ЭКРАН 3: Полноэкранный плеер
-class FullPlayerSheet extends StatelessWidget {
-  final void Function(String artistName) onOpenArtist;
+class _RecFilterSheet extends StatefulWidget {
+  final AppEngine engine;
+  const _RecFilterSheet({required this.engine});
 
-  const FullPlayerSheet({super.key, required this.onOpenArtist});
+  @override
+  State<_RecFilterSheet> createState() => _RecFilterSheetState();
+}
 
-  String _fmt(Duration d) {
-    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$m:$s';
+class _RecFilterSheetState extends State<_RecFilterSheet> {
+  late String _occ;
+  late String _inc;
+  late String _mood;
+
+  @override
+  void initState() {
+    super.initState();
+    _occ = widget.engine.recOccupation;
+    _inc = widget.engine.recInclude;
+    _mood = widget.engine.recMood;
+  }
+
+  void _apply() {
+    widget.engine.setRecOccupation(_occ);
+    widget.engine.setRecInclude(_inc);
+    widget.engine.setRecMood(_mood);
+    Navigator.of(context).pop();
+  }
+
+  void _reset() {
+    setState(() {
+      _occ = 'В дороге';
+      _inc = 'Любимое';
+      _mood = 'Бодрое';
+    });
+  }
+
+  Widget _chip({
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+    IconData? icon,
+  }) {
+    return BouncyTap(
+      onTap: onTap,
+      scale: 0.93,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: active ? kNothingRed.withValues(alpha: 0.16) : kNothingCardAlt,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: active ? kNothingRed : kNothingBorder,
+            width: 1,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            if (icon != null) ...<Widget>[
+              Icon(icon,
+                  color: active ? kNothingRed : kNothingTextSecondary, size: 16),
+              const SizedBox(width: 6),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: active ? kNothingRed : kNothingTextPrimary,
+                  fontSize: 13,
+                  fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static const Map<String, IconData> _occIcons = <String, IconData>{
+    'Просыпаюсь': Icons.wb_sunny_outlined,
+    'В дороге': Icons.directions_car_outlined,
+    'Гуляю': Icons.directions_walk_rounded,
+    'Работаю': Icons.work_outline_rounded,
+    'Тренируюсь': Icons.fitness_center_rounded,
+    'Бегаю': Icons.directions_run_rounded,
+    'Вечеринка': Icons.celebration_outlined,
+    'Засыпаю': Icons.bedtime_outlined,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final double maxH = MediaQuery.of(context).size.height * 0.85;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxH),
+      child: Container(
+        decoration: const BoxDecoration(
+          color: kNothingBg,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: kNothingBorder,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: <Widget>[
+                    const Expanded(
+                      child: Text(
+                        'Настройка рекомендаций',
+                        style: TextStyle(
+                          color: kNothingTextPrimary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                    ),
+                    BouncyTap(
+                      onTap: _reset,
+                      scale: 0.9,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: kNothingCard,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: kNothingBorder),
+                        ),
+                        child: const Text(
+                          'Сбросить',
+                          style: TextStyle(
+                            color: kNothingTextSecondary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                const Text(
+                  'ЗАНЯТИЕ',
+                  style: TextStyle(
+                    color: kNothingTextMuted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.6,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                GridView.count(
+                  crossAxisCount: 2,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  childAspectRatio: 2.6,
+                  children: NothingPresets.occupations.map((String o) {
+                    return _chip(
+                      label: o,
+                      active: _occ == o,
+                      onTap: () => setState(() => _occ = o),
+                      icon: _occIcons[o] ?? Icons.circle_outlined,
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 22),
+                const Text(
+                  'ЧТО ВКЛЮЧАТЬ',
+                  style: TextStyle(
+                    color: kNothingTextMuted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.6,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: NothingPresets.includeOptions.map((String o) {
+                    final bool active = _inc == o;
+                    return Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          right: o == NothingPresets.includeOptions.last ? 0 : 8,
+                        ),
+                        child: _chip(
+                          label: o,
+                          active: active,
+                          onTap: () => setState(() => _inc = o),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 22),
+                const Text(
+                  'НАСТРОЕНИЕ',
+                  style: TextStyle(
+                    color: kNothingTextMuted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.6,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: NothingPresets.moods.map((String m) {
+                    final bool active = _mood == m;
+                    return Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          right: m == NothingPresets.moods.last ? 0 : 8,
+                        ),
+                        child: _chip(
+                          label: m,
+                          active: active,
+                          onTap: () => setState(() => _mood = m),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 24),
+                BouncyTap(
+                  onTap: _apply,
+                  scale: 0.96,
+                  child: Container(
+                    height: 52,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: kNothingRed,
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: <BoxShadow>[
+                        BoxShadow(
+                          color: kNothingRed.withValues(alpha: 0.35),
+                          blurRadius: 22,
+                          offset: const Offset(0, 10),
+                        ),
+                      ],
+                    ),
+                    child: const Text(
+                      'ГОТОВО',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.4,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// === ПРОДОЛЖЕНИЕ В ЧАСТИ Б (FullPlayerSheet) ===
+// === ПРОДОЛЖЕНИЕ lib/player_and_filters.dart (Часть Б) ===
+
+String _fmtDur(Duration d) {
+  final int m = d.inMinutes;
+  final int s = d.inSeconds.remainder(60);
+  return '$m:${s.toString().padLeft(2, '0')}';
+}
+
+Future<void> showFullPlayerSheet(
+  BuildContext context,
+  AppEngine engine, {
+  void Function(String artistName)? onArtistTap,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: Colors.black.withValues(alpha: 0.85),
+    builder: (BuildContext ctx) => FullPlayerSheet(
+      engine: engine,
+      onArtistTap: onArtistTap,
+    ),
+  );
+}
+
+// ────────────────────────── Экран 3: Полноэкранный плеер ──────────────────────────
+class FullPlayerSheet extends StatefulWidget {
+  final AppEngine engine;
+  final void Function(String artistName)? onArtistTap;
+  const FullPlayerSheet({
+    super.key,
+    required this.engine,
+    this.onArtistTap,
+  });
+
+  @override
+  State<FullPlayerSheet> createState() => _FullPlayerSheetState();
+}
+
+class _FullPlayerSheetState extends State<FullPlayerSheet> {
+  double? _dragValue;
+
+  AppEngine get _e => widget.engine;
+
+  void _openArtist(BuildContext context, String artist) {
+    Navigator.of(context).pop();
+    final void Function(String)? cb = widget.onArtistTap;
+    if (cb != null) {
+      Future<void>.delayed(
+        const Duration(milliseconds: 220),
+        () => cb(artist),
+      );
+    }
+  }
+
+  void _openLyrics(BuildContext context, Track t) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (BuildContext ctx) => _LyricsSheet(track: t),
+    );
+  }
+
+  void _openQueue(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (BuildContext ctx) => _QueueSheet(engine: _e),
+    );
+  }
+
+  void _openComments(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (BuildContext ctx) => _CommentsSheet(engine: _e),
+    );
+  }
+
+  void _openAdd(BuildContext context, Track t) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (BuildContext ctx) => _AddToPlaylistSheet(engine: _e, track: t),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: AppEngine.instance,
-      builder: (context, _) {
-        final engine = AppEngine.instance;
-        final t = engine.currentTrack;
-        final liked = engine.isLiked(t);
-        final maxMs = engine.duration.inMilliseconds > 0
-            ? engine.duration.inMilliseconds.toDouble()
-            : 180000.0;
-        final curMs = engine.position.inMilliseconds.toDouble().clamp(0.0, maxMs);
+      animation: _e,
+      builder: (BuildContext ctx, Widget? _) {
+        final Track? t = _e.current;
+        if (t == null) return _emptyState(context);
 
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 650),
+        final List<Color> grad = coverGradient(t.coverUrl);
+        final Duration pos = _e.position;
+        final Duration dur = _e.total > Duration.zero
+            ? _e.total
+            : (t.duration ?? Duration.zero);
+        final bool liked = _e.isLiked(t);
+        final double maxVal = max(dur.inMilliseconds.toDouble(), 1.0);
+        final double sliderVal = _dragValue ??
+            min(pos.inMilliseconds.toDouble(), maxVal);
+        final Duration displayPos =
+            _dragValue != null
+                ? Duration(milliseconds: _dragValue!.toInt())
+                : pos;
+
+        return Container(
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [
-                t.glowColor.withValues(alpha: 0.42),
-                const Color(0xFF121012),
-                kNothingBg,
-              ],
+              colors: grad,
             ),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
           ),
           child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 8, 22, 18),
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
               child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white, size: 30),
-                        onPressed: () => Navigator.pop(context),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  _dragHandle(),
+                  const SizedBox(height: 16),
+                  _header(context),
+                  const SizedBox(height: 24),
+                  Center(
+                    child: TrackCoverBox(
+                      url: t.coverUrl,
+                      size: min(
+                        MediaQuery.of(context).size.width - 80,
+                        300,
                       ),
-                      Column(
-                        children: [
-                          const Text(
-                            'ИГРАЕТ ИЗ',
-                            style: TextStyle(
-                              color: Colors.white54,
-                              fontSize: 10,
-                              letterSpacing: 1.4,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Рекомендации • ${engine.selectedActivity}',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Row(
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.cast_rounded, color: Colors.white70, size: 22),
-                            onPressed: () => engine.notifyBanner('Поиск устройств трансляции...'),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.more_horiz_rounded, color: Colors.white70, size: 24),
-                            onPressed: () => _showTrackOptions(context, t),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const Spacer(),
-                  Hero(
-                    tag: 'player_cover_${t.id}',
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(28),
-                        boxShadow: [
-                          BoxShadow(
-                            color: t.glowColor.withValues(alpha: 0.35),
-                            blurRadius: 34,
-                            offset: const Offset(0, 14),
-                          ),
-                        ],
-                      ),
-                      child: TrackCoverBox(
-                        url: t.coverUrl,
-                        size: MediaQuery.of(context).size.width - 56,
-                        radius: 28,
-                        glowColor: t.glowColor,
-                      ),
+                      radius: 28,
+                      showShadow: true,
                     ),
                   ),
-                  const Spacer(),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            MarqueeLine(
-                              text: t.title,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.4,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            GestureDetector(
-                              onTap: () {
-                                Navigator.pop(context);
-                                onOpenArtist(t.author);
-                              },
-                              child: Row(
-                                children: [
-                                  CircleAvatar(
-                                    radius: 10,
-                                    backgroundColor: kNothingRed.withValues(alpha: 0.3),
-                                    child: const Icon(Icons.person, size: 12, color: Colors.white),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: MarqueeLine(
-                                      text: '${t.author}  •  Открыть профиль >',
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.thumb_down_alt_outlined, color: Colors.white54, size: 22),
-                        onPressed: () {
-                          engine.notifyBanner('Трек скрыт из рекомендаций');
-                          engine.nextTrack();
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 24),
+                  _titleRow(context, t, liked),
+                  const SizedBox(height: 12),
                   SliderTheme(
                     data: SliderTheme.of(context).copyWith(
-                      trackHeight: 3.5,
-                      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                      trackHeight: 3,
                       activeTrackColor: kNothingRed,
-                      inactiveTrackColor: Colors.white24,
-                      thumbColor: Colors.white,
+                      inactiveTrackColor: Colors.white.withValues(alpha: 0.15),
+                      thumbColor: kNothingRed,
+                      overlayColor: kNothingRed.withValues(alpha: 0.20),
+                      thumbShape:
+                          const RoundSliderThumbShape(enabledThumbRadius: 6),
+                      overlayShape:
+                          const RoundSliderOverlayShape(overlayRadius: 16),
                     ),
                     child: Slider(
-                      value: curMs,
                       min: 0,
-                      max: maxMs,
-                      onChanged: (v) => engine.player.seek(Duration(milliseconds: v.toInt())),
+                      max: maxVal,
+                      value: sliderVal,
+                      onChanged: (double v) =>
+                          setState(() => _dragValue = v),
+                      onChangeEnd: (double v) {
+                        _e.seekTo(Duration(milliseconds: v.toInt()));
+                        setState(() => _dragValue = null);
+                      },
                     ),
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 6),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(_fmt(engine.position), style: const TextStyle(color: Colors.white54, fontSize: 11.5)),
-                        Text(_fmt(engine.duration), style: const TextStyle(color: Colors.white54, fontSize: 11.5)),
+                      children: <Widget>[
+                        Text(_fmtDur(displayPos), style: _tcStyle),
+                        Text(_fmtDur(dur), style: _tcStyle),
                       ],
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  _controls(),
+                  const SizedBox(height: 20),
+                  _capsules(context, t, liked),
                   const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      IconButton(
-                        icon: Icon(
-                          Icons.shuffle_rounded,
-                          color: engine.shuffleMode ? kNothingRed : Colors.white54,
-                        ),
-                        onPressed: () {
-                          engine.shuffleMode = !engine.shuffleMode;
-                          engine.notifyBanner(engine.shuffleMode ? 'Перемешивание ВКЛ' : 'Перемешивание ВЫКЛ');
-                        },
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.skip_previous_rounded, color: Colors.white, size: 36),
-                        onPressed: engine.prevTrack,
-                      ),
-                      BouncyTap(
-                        onTap: engine.togglePlay,
-                        child: Container(
-                          width: 68,
-                          height: 68,
-                          decoration: const BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
-                          ),
-                          child: engine.isLoadingStream
-                              ? const Padding(
-                                  padding: EdgeInsets.all(20),
-                                  child: CircularProgressIndicator(color: Colors.black, strokeWidth: 2.5),
-                                )
-                              : Icon(
-                                  engine.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                                  color: Colors.black,
-                                  size: 36,
-                                ),
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.skip_next_rounded, color: Colors.white, size: 36),
-                        onPressed: engine.nextTrack,
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.repeat_one_rounded,
-                          color: engine.repeatOne ? kNothingRed : Colors.white54,
-                        ),
-                        onPressed: () {
-                          engine.repeatOne = !engine.repeatOne;
-                          engine.notifyBanner(engine.repeatOne ? 'Повтор трека ВКЛ' : 'Повтор трека ВЫКЛ');
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      NothingGlass(
-                        borderRadius: 24,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        child: Row(
-                          children: [
-                            GestureDetector(
-                              onTap: () => engine.toggleLike(t),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                                    color: liked ? kNothingRed : Colors.white,
-                                    size: 20,
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    '${t.likesCount + (liked ? 1 : 0)}',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            GestureDetector(
-                              onTap: () => _showLyricsOrQueue(
-                                context,
-                                'Комментарии (${t.commentsCount})',
-                                '«Треки без цензуры звучат как надо!» — @kirikk_sound\n\n«Топовый бит и атмосфера Nothing» — @tema_beat',
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.chat_bubble_outline_rounded, color: Colors.white70, size: 19),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    '${t.commentsCount}',
-                                    style: const TextStyle(color: Colors.white70, fontSize: 12),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Spacer(),
-                      NothingGlass(
-                        borderRadius: 24,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        child: Row(
-                          children: [
-                            GestureDetector(
-                              onTap: () => _showLyricsOrQueue(context, 'Текст песни • ${t.title}', t.lyrics),
-                              child: const Icon(Icons.lyrics_outlined, color: Colors.white, size: 20),
-                            ),
-                            const SizedBox(width: 14),
-                            GestureDetector(
-                              onTap: () => engine.toggleLike(t),
-                              child: Icon(
-                                liked ? Icons.check_circle_rounded : Icons.add_circle_outline_rounded,
-                                color: liked ? kNothingRed : Colors.white,
-                                size: 20,
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            GestureDetector(
-                              onTap: () => _showQueueModal(context),
-                              child: const Icon(Icons.queue_music_rounded, color: Colors.white, size: 21),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
                 ],
               ),
             ),
@@ -564,81 +515,895 @@ class FullPlayerSheet extends StatelessWidget {
     );
   }
 
-  void _showTrackOptions(BuildContext context, Track t) {
-    final engine = AppEngine.instance;
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: const Color(0xFF151518),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (_) => SafeArea(
+  static const TextStyle _tcStyle = TextStyle(
+    color: kNothingTextMuted,
+    fontSize: 11,
+    fontWeight: FontWeight.w600,
+  );
+
+  Widget _emptyState(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: kNothingBg,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      padding: const EdgeInsets.all(24),
+      child: SafeArea(
+        top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.download_rounded, color: kNothingRed),
-              title: const Text('Скачать оригинал офлайн', style: TextStyle(color: Colors.white)),
-              onTap: () {
-                Navigator.pop(context);
-                engine.downloadTrack(t);
-              },
+          children: <Widget>[
+            _dragHandle(),
+            const SizedBox(height: 40),
+            const Icon(Icons.music_off_rounded,
+                color: kNothingTextMuted, size: 64),
+            const SizedBox(height: 12),
+            const Text('Ничего не воспроизводится',
+                style: TextStyle(
+                    color: kNothingTextSecondary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700)),
+            const SizedBox(height: 20),
+            BouncyTap(
+              onTap: () => Navigator.of(context).pop(),
+              scale: 0.94,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                decoration: BoxDecoration(
+                  color: kNothingCard,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: kNothingBorder),
+                ),
+                child: const Text('Закрыть',
+                    style: TextStyle(
+                        color: kNothingTextPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700)),
+              ),
             ),
-            ListTile(
-              leading: const Icon(Icons.push_pin_outlined, color: Colors.white),
-              title: const Text('Сделать Треком-визиткой в профиле', style: TextStyle(color: Colors.white)),
-              onTap: () {
-                Navigator.pop(context);
-                engine.setPinTrack(t);
-              },
-            ),
+            const SizedBox(height: 20),
           ],
         ),
       ),
     );
   }
 
-  void _showLyricsOrQueue(BuildContext context, String title, String body) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: const Color(0xFF151518),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (_) => Padding(
-        padding: const EdgeInsets.all(22),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 14),
-            Text(body, style: const TextStyle(color: Colors.white70, fontSize: 15, height: 1.5)),
-            const SizedBox(height: 16),
-          ],
+  Widget _dragHandle() => Center(
+        child: Container(
+          width: 44,
+          height: 4,
+          decoration: BoxDecoration(
+            color: kNothingBorder,
+            borderRadius: BorderRadius.circular(2),
+          ),
         ),
-      ),
+      );
+
+  Widget _header(BuildContext context) {
+    return Row(
+      children: <Widget>[
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Text('ИГРАЕТ ИЗ',
+                  style: TextStyle(
+                      color: kNothingTextMuted,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.6)),
+              const SizedBox(height: 2),
+              Text(_e.playingFrom,
+                  style: const TextStyle(
+                      color: kNothingTextPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800)),
+            ],
+          ),
+        ),
+        BouncyTap(
+          onTap: () => Navigator.of(context).pop(),
+          scale: 0.9,
+          child: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.40),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: kNothingBorder),
+            ),
+            child: const Icon(Icons.keyboard_arrow_down_rounded,
+                color: kNothingTextPrimary),
+          ),
+        ),
+      ],
     );
   }
 
-  void _showQueueModal(BuildContext context) {
-    final engine = AppEngine.instance;
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: const Color(0xFF151518),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (_) => ListView.builder(
-        padding: const EdgeInsets.all(16),
-        itemCount: engine.queue.length,
-        itemBuilder: (_, i) {
-          final item = engine.queue[i];
-          return NothingTrackRow(
-            track: item,
-            indexNumber: i + 1,
-            onTap: () {
-              Navigator.pop(context);
-              engine.playQueue(engine.queue, i);
-            },
-          );
-        },
+  Widget _titleRow(BuildContext context, Track t, bool liked) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: <Widget>[
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              SizedBox(
+                height: 26,
+                child: MarqueeLine(
+                  text: t.title,
+                  style: const TextStyle(
+                    color: kNothingTextPrimary,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              BouncyTap(
+                onTap: () => _openArtist(context, t.artist),
+                scale: 0.96,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(t.artist,
+                        style: const TextStyle(
+                            color: kNothingTextSecondary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600)),
+                    const SizedBox(width: 4),
+                    const Icon(Icons.chevron_right_rounded,
+                        color: kNothingTextMuted, size: 16),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        BouncyTap(
+          onTap: _e.dislikeCurrent,
+          scale: 0.85,
+          child: Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: kNothingBorder),
+            ),
+            child: const Icon(Icons.thumb_down_alt_outlined,
+                color: kNothingTextSecondary, size: 20),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _controls() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: <Widget>[
+        _ctrlBtn(
+            icon: Icons.shuffle_rounded,
+            active: _e.isShuffle,
+            onTap: _e.toggleShuffle,
+            size: 22),
+        _ctrlBtn(
+            icon: Icons.skip_previous_rounded,
+            active: false,
+            onTap: _e.prev,
+            size: 34),
+        BouncyTap(
+          onTap: _e.togglePlay,
+          scale: 0.9,
+          child: Container(
+            width: 68,
+            height: 68,
+            decoration: BoxDecoration(
+              color: kNothingRed,
+              shape: BoxShape.circle,
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: kNothingRed.withValues(alpha: 0.45),
+                  blurRadius: 28,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Icon(
+              _e.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              color: Colors.white,
+              size: 38,
+            ),
+          ),
+        ),
+        _ctrlBtn(
+            icon: Icons.skip_next_rounded,
+            active: false,
+            onTap: _e.next,
+            size: 34),
+        _ctrlBtn(
+            icon: Icons.repeat_one_rounded,
+            active: _e.isRepeatOne,
+            onTap: _e.toggleRepeatOne,
+            size: 22),
+      ],
+    );
+  }
+
+  Widget _capsules(BuildContext context, Track t, bool liked) {
+    return Row(
+      children: <Widget>[
+        Expanded(
+          child: NothingGlass(
+            blur: 18,
+            radius: 22,
+            tint: Colors.black,
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: <Widget>[
+                _capsuleIcon(
+                  icon: liked
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
+                  color: liked ? kNothingRed : kNothingTextPrimary,
+                  onTap: () => _e.toggleLike(t),
+                ),
+                _capsuleIcon(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  color: kNothingTextPrimary,
+                  onTap: () => _openComments(context),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: NothingGlass(
+            blur: 18,
+            radius: 22,
+            tint: Colors.black,
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: <Widget>[
+                _capsuleIcon(
+                  icon: Icons.lyrics_outlined,
+                  color: kNothingTextPrimary,
+                  onTap: () => _openLyrics(context, t),
+                ),
+                _capsuleIcon(
+                  icon: Icons.playlist_add_check_rounded,
+                  color: kNothingTextPrimary,
+                  onTap: () => _openAdd(context, t),
+                ),
+                _capsuleIcon(
+                  icon: Icons.queue_music_rounded,
+                  color: kNothingTextPrimary,
+                  onTap: () => _openQueue(context),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _ctrlBtn({
+    required IconData icon,
+    required bool active,
+    required VoidCallback onTap,
+    double size = 24,
+  }) {
+    return BouncyTap(
+      onTap: onTap,
+      scale: 0.85,
+      child: Icon(icon,
+          color: active ? kNothingRed : kNothingTextPrimary, size: size),
+    );
+  }
+
+  Widget _capsuleIcon({
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return BouncyTap(
+      onTap: onTap,
+      scale: 0.85,
+      child: SizedBox(
+        width: 44,
+        height: 44,
+        child: Icon(icon, color: color, size: 22),
       ),
     );
   }
 }
-// === КОНЕЦ PLAYER_AND_FILTERS.DART ===
+
+// ────────────────────────── Вспомогательные шторки плеера ──────────────────────────
+class _LyricsSheet extends StatelessWidget {
+  final Track track;
+  const _LyricsSheet({required this.track});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: kNothingBg,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints:
+              BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  const Expanded(
+                    child: Text('Текст песни',
+                        style: TextStyle(
+                            color: kNothingTextPrimary,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900)),
+                  ),
+                  BouncyTap(
+                    onTap: () => Navigator.of(context).pop(),
+                    scale: 0.9,
+                    child: const Icon(Icons.close_rounded,
+                        color: kNothingTextSecondary),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text('${track.artist} — ${track.title}',
+                  style: const TextStyle(
+                      color: kNothingTextMuted, fontSize: 12)),
+              const SizedBox(height: 16),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Text(
+                    '♪ Текст этой песни пока не найден в открытых источниках.\n\n'
+                    'Мы автоматически подтягиваем тексты, как только они появляются '
+                    'в базе — для «${track.title}» данных ещё нет, но трек уже играет '
+                    'в полном качестве.\n\n'
+                    'Попробуйте позже: база текстов обновляется ежедневно.',
+                    style: const TextStyle(
+                        color: kNothingTextSecondary,
+                        fontSize: 14,
+                        height: 1.5),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QueueSheet extends StatelessWidget {
+  final AppEngine engine;
+  const _QueueSheet({required this.engine});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: engine,
+      builder: (BuildContext ctx, Widget? _) {
+        return Container(
+          decoration: const BoxDecoration(
+            color: kNothingBg,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.75),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text('Очередь треков',
+                              style: TextStyle(
+                                  color: kNothingTextPrimary,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (engine.currentQueue.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text('Очередь пуста',
+                          style: TextStyle(color: kNothingTextSecondary)),
+                    )
+                  else
+                    Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: engine.currentQueue.length,
+                        padding: const EdgeInsets.only(bottom: 12),
+                        itemBuilder: (BuildContext ctx, int i) {
+                          final Track t = engine.currentQueue[i];
+                          return NothingTrackRow(
+                            track: t,
+                            number: i + 1,
+                            isPlaying: engine.current?.id == t.id,
+                            isLiked: engine.isLiked(t),
+                            onTap: () {
+                              engine.playTrack(t,
+                                  queue: engine.currentQueue,
+                                  from: engine.playingFrom);
+                            },
+                            onLike: () => engine.toggleLike(t),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _CommentsSheet extends StatefulWidget {
+  final AppEngine engine;
+  const _CommentsSheet({required this.engine});
+
+  @override
+  State<_CommentsSheet> createState() => _CommentsSheetState();
+}
+
+class _CommentsSheetState extends State<_CommentsSheet> {
+  final TextEditingController _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    final String v = _ctrl.text.trim();
+    if (v.isEmpty) return;
+    widget.engine.sendMessage(v, attach: widget.engine.current);
+    _ctrl.clear();
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Track? t = widget.engine.current;
+    return AnimatedBuilder(
+      animation: widget.engine,
+      builder: (BuildContext ctx, Widget? _) {
+        return Container(
+          decoration: const BoxDecoration(
+            color: kNothingBg,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.75),
+              child: Padding(
+                padding: EdgeInsets.only(
+                    bottom: MediaQuery.of(context).viewInsets.bottom),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                      child: Row(
+                        children: <Widget>[
+                          const Expanded(
+                            child: Text('Комментарии',
+                                style: TextStyle(
+                                    color: kNothingTextPrimary,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900)),
+                          ),
+                          BouncyTap(
+                            onTap: () => Navigator.of(context).pop(),
+                            scale: 0.9,
+                            child: const Icon(Icons.close_rounded,
+                                color: kNothingTextSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (t != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Text('к треку «${t.title}»',
+                            style: const TextStyle(
+                                color: kNothingTextMuted, fontSize: 12)),
+                      ),
+                    const SizedBox(height: 8),
+                    Flexible(
+                      child: widget.engine.chat.isEmpty
+                          ? const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Text(
+                                'Комментариев пока нет. Напишите первым!',
+                                style: TextStyle(
+                                    color: kNothingTextSecondary),
+                              ),
+                            )
+                          : ListView.builder(
+                              shrinkWrap: true,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 16),
+                              itemCount: widget.engine.chat.length,
+                              itemBuilder: (BuildContext ctx, int i) {
+                                final ChatMessageItem m =
+                                    widget.engine.chat[i];
+                                return Container(
+                                  margin: const EdgeInsets.symmetric(
+                                      vertical: 4),
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: m.isMe
+                                        ? kNothingRed.withValues(alpha: 0.12)
+                                        : kNothingCard,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                        color: m.isMe
+                                            ? kNothingRed.withValues(alpha: 0.4)
+                                            : kNothingBorder),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Text(m.author,
+                                          style: TextStyle(
+                                              color: m.isMe
+                                                  ? kNothingRed
+                                                  : kNothingTextSecondary,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w800)),
+                                      const SizedBox(height: 4),
+                                      Text(m.text,
+                                          style: const TextStyle(
+                                              color: kNothingTextPrimary,
+                                              fontSize: 13)),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12),
+                              decoration: BoxDecoration(
+                                color: kNothingCard,
+                                borderRadius: BorderRadius.circular(14),
+                                border:
+                                    Border.all(color: kNothingBorder),
+                              ),
+                              child: TextField(
+                                controller: _ctrl,
+                                style: const TextStyle(
+                                    color: kNothingTextPrimary,
+                                    fontSize: 13),
+                                cursorColor: kNothingRed,
+                                decoration: const InputDecoration(
+                                  hintText: 'Ваш комментарий…',
+                                  hintStyle: TextStyle(
+                                      color: kNothingTextMuted,
+                                      fontSize: 13),
+                                  border: InputBorder.none,
+                                ),
+                                onSubmitted: (_) => _send(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          BouncyTap(
+                            onTap: _send,
+                            scale: 0.9,
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: const BoxDecoration(
+                                color: kNothingRed,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.send_rounded,
+                                  color: Colors.white, size: 20),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _AddToPlaylistSheet extends StatefulWidget {
+  final AppEngine engine;
+  final Track track;
+  const _AddToPlaylistSheet({required this.engine, required this.track});
+
+  @override
+  State<_AddToPlaylistSheet> createState() => _AddToPlaylistSheetState();
+}
+
+class _AddToPlaylistSheetState extends State<_AddToPlaylistSheet> {
+  final TextEditingController _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _createAndAdd() {
+    final String v = _ctrl.text.trim();
+    if (v.isEmpty) return;
+    final PlaylistItem p = widget.engine.createPlaylist(v);
+    widget.engine.addTrackToPlaylist(p, widget.track);
+    _ctrl.clear();
+    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: kNothingCard,
+        content: Text('Добавлено в «${p.name}»',
+            style: const TextStyle(color: kNothingTextPrimary)),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.engine,
+      builder: (BuildContext ctx, Widget? _) {
+        return Container(
+          decoration: const BoxDecoration(
+            color: kNothingBg,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.7),
+              child: Padding(
+                padding: EdgeInsets.only(
+                    bottom: MediaQuery.of(context).viewInsets.bottom),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+                      child: Row(
+                        children: <Widget>[
+                          const Expanded(
+                            child: Text('Добавить в плейлист',
+                                style: TextStyle(
+                                    color: kNothingTextPrimary,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900)),
+                          ),
+                          BouncyTap(
+                            onTap: () => Navigator.of(context).pop(),
+                            scale: 0.9,
+                            child: const Icon(Icons.close_rounded,
+                                color: kNothingTextSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Text('«${widget.track.title}»',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: kNothingTextMuted, fontSize: 12)),
+                    ),
+                    const SizedBox(height: 12),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Container(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                              decoration: BoxDecoration(
+                                color: kNothingCard,
+                                borderRadius: BorderRadius.circular(14),
+                                border:
+                                    Border.all(color: kNothingBorder),
+                              ),
+                              child: TextField(
+                                controller: _ctrl,
+                                style: const TextStyle(
+                                    color: kNothingTextPrimary,
+                                    fontSize: 13),
+                                cursorColor: kNothingRed,
+                                decoration: const InputDecoration(
+                                  hintText: 'Новый плейлист…',
+                                  hintStyle: TextStyle(
+                                      color: kNothingTextMuted,
+                                      fontSize: 13),
+                                  border: InputBorder.none,
+                                ),
+                                onSubmitted: (_) => _createAndAdd(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          BouncyTap(
+                            onTap: _createAndAdd,
+                            scale: 0.9,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 16, vertical: 12),
+                              decoration: BoxDecoration(
+                                color: kNothingRed,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: const Text('Создать',
+                                  style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Flexible(
+                      child: widget.engine.playlists.isEmpty
+                          ? const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Text('Плейлистов пока нет',
+                                  style: TextStyle(
+                                      color: kNothingTextSecondary)),
+                            )
+                          : ListView.builder(
+                              shrinkWrap: true,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 16),
+                              itemCount: widget.engine.playlists.length,
+                              itemBuilder: (BuildContext ctx, int i) {
+                                final PlaylistItem p =
+                                    widget.engine.playlists[i];
+                                final bool already = p.tracks
+                                    .any((Track x) =>
+                                        x.id == widget.track.id);
+                                return BouncyTap(
+                                  onTap: already
+                                      ? null
+                                      : () {
+                                          widget.engine.addTrackToPlaylist(
+                                              p, widget.track);
+                                          Navigator.of(context).pop();
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            SnackBar(
+                                              backgroundColor: kNothingCard,
+                                              content: Text(
+                                                  'Добавлено в «${p.name}»',
+                                                  style: const TextStyle(
+                                                      color: kNothingTextPrimary)),
+                                            ),
+                                          );
+                                        },
+                                  scale: 0.97,
+                                  child: Container(
+                                    margin: const EdgeInsets.symmetric(
+                                        vertical: 4),
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: kNothingCard,
+                                      borderRadius:
+                                          BorderRadius.circular(14),
+                                      border: Border.all(
+                                          color: already
+                                              ? kNothingRed.withValues(
+                                                  alpha: 0.4)
+                                              : kNothingBorder),
+                                    ),
+                                    child: Row(
+                                      children: <Widget>[
+                                        TrackCoverBox(
+                                          url: p.collageCover,
+                                          size: 40,
+                                          radius: 10,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: <Widget>[
+                                              Text(p.name,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow
+                                                      .ellipsis,
+                                                  style: const TextStyle(
+                                                      color: kNothingTextPrimary,
+                                                      fontSize: 13,
+                                                      fontWeight:
+                                                          FontWeight.w700)),
+                                              const SizedBox(height: 2),
+                                              Text('${p.count} треков',
+                                                  style: const TextStyle(
+                                                      color: kNothingTextMuted,
+                                                      fontSize: 11)),
+                                            ],
+                                          ),
+                                        ),
+                                        Icon(
+                                          already
+                                              ? Icons.check_circle_rounded
+                                              : Icons.add_circle_outline_rounded,
+                                          color: already
+                                              ? kNothingRed
+                                              : kNothingTextSecondary,
+                                          size: 22,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+// === КОНЕЦ lib/player_and_filters.dart ===
