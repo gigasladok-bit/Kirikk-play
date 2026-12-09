@@ -105,7 +105,6 @@ class _RootShellState extends State<RootShell> {
     });
   }
 
-  // ── Единая точка воспроизведения для всех экранов ──
   void _onPlay(Track t, List<Track> queue, String from) {
     e.playTrack(t, queue: queue, from: from);
   }
@@ -173,8 +172,8 @@ class _RootShellState extends State<RootShell> {
               backgroundColor: Colors.transparent,
               builder: (BuildContext ctx) => PlaylistViewSheet.tracks(
                 engine: e,
-                title: 'Мне нравится',
-                tracks: e.liked,
+                customTitle: 'Мне нравится',
+                customTracks: e.liked,
                 onPlay: _onPlay,
               ),
             );
@@ -192,8 +191,8 @@ class _RootShellState extends State<RootShell> {
               backgroundColor: Colors.transparent,
               builder: (BuildContext ctx) => PlaylistViewSheet.tracks(
                 engine: e,
-                title: 'Скачанное',
-                tracks: dl,
+                customTitle: 'Скачанное',
+                customTracks: dl,
                 onPlay: _onPlay,
               ),
             );
@@ -280,7 +279,6 @@ class _RootShellState extends State<RootShell> {
             ],
           ),
         ),
-        // Мини-плеер
         if (e.current != null)
           Positioned(
             left: 14,
@@ -291,7 +289,6 @@ class _RootShellState extends State<RootShell> {
               onOpen: _openPlayer,
             ),
           ),
-        // Нижняя капсула навигации + кнопка чата
         Positioned(
           left: 14,
           right: 14,
@@ -333,10 +330,7 @@ class _RootShellState extends State<RootShell> {
     );
   }
 
-  // Возвращает заглушку-скелет для неактивных вкладок (чтобы IndexedStack не терял состояние)
   Widget _pageForTab(int i) {
-    // Для «неактивных» мы всё равно строим страницы, чтобы IndexedStack держал состояние.
-    // Поэтому возвращаем реальные виджеты.
     if (i == 0) {
       return HomeScreen(
         engine: e,
@@ -490,9 +484,6 @@ class _SplashScreenState extends State<_SplashScreen>
     );
   }
 }
-
-// === ПРОДОЛЖЕНИЕ В ЧАСТИ Б (_NavCapsule, _MiniPlayer, PlaylistViewSheet) ===
-// === ПРОДОЛЖЕНИЕ lib/main.dart (Часть Б) ===
 
 // ────────────────────────── Нижняя капсула навигации ──────────────────────────
 class _NavCapsule extends StatelessWidget {
