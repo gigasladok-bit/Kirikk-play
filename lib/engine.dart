@@ -177,7 +177,7 @@ class MusicCatalogService {
     }
   }
 
-  // ── Очистка названия от цензуры (Clean / Radio Edit / * / Цензура) ──
+  // ── Очистка названия от цензуры ──
   static String cleanCensoredTitle(String s) {
     String r = s;
     for (final String mark in NothingPresets.censorshipMarks) {
@@ -280,12 +280,7 @@ class MusicCatalogService {
   }
 }
 
-// === ПРОДОЛЖЕНИЕ В ЧАСТИ Б (KSoundIslandHandler + AppEngine) ===
-// === ПРОДОЛЖЕНИЕ lib/engine.dart (Часть Б) ===
-
 // ─────────────────────── KSoundIslandHandler ───────────────────────
-// Системный "островок" (vivo Atomic Island, HyperOS, OxygenOS, OneUI) —
-// обложка, название, артист, кнопки prev / play-pause / next.
 class KSoundIslandHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
   KSoundIslandHandler() {
     _player.playbackEventStream.listen((PlaybackEvent event) {
@@ -380,11 +375,11 @@ class KSoundIslandHandler extends BaseAudioHandler with QueueHandler, SeekHandle
 
     _updateMediaItem(tracks[startIndex]);
     try {
-      await _player.setAudioSources(
-        sources,
+      final ConcatenatingAudioSource playlist = ConcatenatingAudioSource(children: sources);
+      await _player.setAudioSource(
+        playlist,
         initialIndex: startIndex.clamp(0, sources.length - 1),
         initialPosition: Duration.zero,
-        preload: true,
       );
       await _player.play();
     } catch (_) {}
@@ -421,8 +416,17 @@ class KSoundIslandHandler extends BaseAudioHandler with QueueHandler, SeekHandle
 
   Future<void> setLoopMode(LoopMode mode) => _player.setLoopMode(mode);
 
-  Future<void> setShuffleMode(bool enabled) =>
-      _player.setShuffleModeEnabled(enabled);
+  Future<void> setPlayerShuffle(bool enabled) => _player.setShuffleModeEnabled(enabled);
+
+  @override
+  Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
+    if (shuffleMode == AudioServiceShuffleMode.none) {
+      await _player.setShuffleModeEnabled(false);
+    } else {
+      await _player.setShuffleModeEnabled(true);
+      if (shuffleMode == AudioServiceShuffleMode.all) await _player.shuffle();
+    }
+  }
 
   Future<void> stop() async {
     await _player.stop();
@@ -452,7 +456,6 @@ class AppEngine extends ChangeNotifier {
   static const String _kRecOcc = 'ks_rec_occ';
   static const String _kRecInc = 'ks_rec_inc';
   static const String _kRecMood = 'ks_rec_mood';
-  static const String _kSubscribes = 'ks_subs';
 
   SharedPreferences? _sp;
 
@@ -795,7 +798,7 @@ class AppEngine extends ChangeNotifier {
 
   void toggleShuffle() {
     isShuffle = !isShuffle;
-    island.setShuffleMode(isShuffle);
+    island.setPlayerShuffle(isShuffle);
     notifyListeners();
   }
 
@@ -974,7 +977,7 @@ class AppEngine extends ChangeNotifier {
     ));
     _saveChat();
     notifyListeners();
-    // Автоответ через 1.2 сек (демо-логика K-Chat)
+    // Автоответ
     Future<void>.delayed(const Duration(milliseconds: 1200), () {
       chat.add(ChatMessageItem(
         id: 'msg_${DateTime.now().microsecondsSinceEpoch}_bot',
