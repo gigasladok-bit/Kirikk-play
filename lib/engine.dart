@@ -275,8 +275,6 @@ class AppEngine extends ChangeNotifier {
 
   SharedPreferences? _sp;
   bool isReady = false;
-  
-  // Флаг регистрации
   bool isRegistered = false;
 
   List<Track> liked = <Track>[];
@@ -322,10 +320,9 @@ class AppEngine extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Запрещенные ники (типа системных)
-  static const List<String> _bannedUsernames = ['admin', 'kirikk', 'ksound', 'support', 'root', 'moderator'];
+  // ТЕПЕРЬ ТВОЙ НИК 'kirikk' ДОСТУПЕН ДЛЯ РЕГИСТРАЦИИ!
+  static const List<String> _bannedUsernames = ['admin', 'ksound', 'support', 'root', 'moderator'];
 
-  // Метод регистрации
   Future<String?> registerUser(String newNick, String rawUsername) async {
     final String cleanUsername = rawUsername.toLowerCase().replaceAll('@', '').trim();
     if (cleanUsername.length < 3) return 'Слишком короткий @username';
@@ -341,7 +338,7 @@ class AppEngine extends ChangeNotifier {
     await _sp?.setString(_kRegDate, registered.toIso8601String());
     
     notifyListeners();
-    return null; // null означает успех
+    return null;
   }
 
   void _bindPlayerStreams() {
@@ -362,7 +359,6 @@ class AppEngine extends ChangeNotifier {
     final sp = _sp;
     if (sp == null) return;
     
-    // Проверяем, зарегистрирован ли юзер
     final String? savedUser = sp.getString(_kUsername);
     if (savedUser != null && savedUser.isNotEmpty) {
       isRegistered = true;
@@ -576,7 +572,6 @@ class AppEngine extends ChangeNotifier {
     });
   }
 
-  // Изменять можно только Имя, @username уже нельзя!
   void updateProfile({String? newNick}) {
     if (newNick != null && newNick.isNotEmpty) {
       nick = newNick;
