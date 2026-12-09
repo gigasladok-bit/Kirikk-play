@@ -1,5 +1,5 @@
-# === НАЧАЛО WORKFLOW ===
-name: Build Universal APK
+// === НАЧАЛО .github/workflows/main.yml ===
+name: Build K-Sound Universal APK
 
 on:
   push:
@@ -9,138 +9,170 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
+
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: 'zulu'
           java-version: '17'
 
-      - name: Setup Flutter
+      - name: Set up Flutter 3.29.0 (stable)
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.29.0'
           channel: 'stable'
           cache: true
 
-      - name: Create Android platform files
-        run: flutter create . --platforms=android --project-name kirikk_play --org com.kirikk.ksound
+      - name: Flutter & Dart versions
+        run: flutter --version
 
-      - name: Patch Android, Dynamic Island, Universal ABI and Icon
+      - name: Generate Android scaffold in temp dir
         run: |
-          pip install pillow
-          python3 - <<'EOF'
-          import os, glob, re
-          from PIL import Image, ImageDraw
+          rm -rf /tmp/ksound_scaffold
+          mkdir -p /tmp/ksound_scaffold
+          cd /tmp/ksound_scaffold
+          flutter create --project-name kirikk_play --org com.kirikk --platforms android .
+          cp -r /tmp/ksound_scaffold/android "$GITHUB_WORKSPACE/"
 
-          if os.path.exists('icon.png'):
-              img = Image.open('icon.png').convert('RGB')
-              w, h = img.size
-              margin_x, margin_y = int(w * 0.08), int(h * 0.08)
-              img = img.crop((margin_x, margin_y, w - margin_x, h - margin_y))
-              img = img.resize((1024, 1024), Image.Resampling.LANCZOS)
-              bg_color = img.getpixel((60, 60))
-              draw = ImageDraw.Draw(img)
-              draw.rectangle([620, 880, 1024, 1024], fill=bg_color)
-          else:
-              img = Image.new('RGB', (1024, 1024), (11, 11, 13))
-              draw = ImageDraw.Draw(img)
-              pattern = [
-                  "11000011",
-                  "11000110",
-                  "11001100",
-                  "11011000",
-                  "11110000",
-                  "11011000",
-                  "11001100",
-                  "11000110",
-                  "11000011",
-              ]
-              step = 68
-              start_x = (1024 - 8 * step) // 2
-              start_y = (1024 - 9 * step) // 2
-              for r, row in enumerate(pattern):
-                  for c, ch in enumerate(row):
-                      cx = start_x + c * step + step // 2
-                      cy = start_y + r * step + step // 2
-                      if ch == '1':
-                          draw.ellipse([cx-24, cy-24, cx+24, cy+24], fill=(255, 255, 255))
-                      else:
-                          draw.ellipse([cx-8, cy-8, cx+8, cy+8], fill=(35, 35, 40))
-              draw.ellipse([830, 830, 890, 890], fill=(215, 25, 33))
+      - name: Patch gradle (SDK, Java, applicationId, namespace)
+        run: |
+          cd android/app
+          if [ -f build.gradle.kts ]; then
+            FILE="build.gradle.kts"
+          else
+            FILE="build.gradle"
+          fi
+          echo "Patching $FILE"
+          sed -i 's/com\.kirikk\.kirikk_play/com.kirikk.ksound/g' "$FILE"
+          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 34/g' "$FILE"
+          sed -i 's/compileSdkVersion flutter.compileSdkVersion/compileSdk 34/g' "$FILE"
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' "$FILE"
+          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' "$FILE"
+          sed -i 's/targetSdk = flutter.targetSdkVersion/targetSdk = 34/g' "$FILE"
+          sed -i 's/targetSdkVersion flutter.targetSdkVersion/targetSdkVersion 34/g' "$FILE"
+          sed -i 's/JavaVersion.VERSION_11/JavaVersion.VERSION_17/g' "$FILE"
+          sed -i 's/JavaVersion.VERSION_1_8/JavaVersion.VERSION_17/g' "$FILE"
+          echo "----- FINAL $FILE -----"
+          grep -E "namespace|applicationId|compileSdk|minSdk|targetSdk|JavaVersion" "$FILE" || true
 
-          for icon_path in glob.glob('android/app/src/main/res/mipmap-*/ic_launcher.png'):
-              img.save(icon_path, 'PNG')
+      - name: Fix MainActivity — package com.kirikk.ksound + extend AudioServiceActivity
+        run: |
+          OLD_DIR="android/app/src/main/kotlin/com/kirikk/kirikk_play"
+          NEW_DIR="android/app/src/main/kotlin/com/kirikk/ksound"
+          mkdir -p "$NEW_DIR"
+          rm -f "$OLD_DIR/MainActivity.kt"
+          rmdir "$OLD_DIR" 2>/dev/null || true
+          cat > "$NEW_DIR/MainActivity.kt" << 'EOF'
+          package com.kirikk.ksound
 
-          for xml_icon in glob.glob('android/app/src/main/res/mipmap-anydpi-v26/*.xml'):
-              os.remove(xml_icon)
+          import com.ryanheise.audioservice.AudioServiceActivity
 
-          p = 'android/app/src/main/AndroidManifest.xml'
-          if os.path.exists(p):
-              with open(p, 'r') as f:
-                  content = f.read()
-              content = re.sub(r'android:label="[^"]*"', 'android:label="K-Sound"', content, count=1)
-              perms = '''
+          class MainActivity : AudioServiceActivity()
+          EOF
+          echo "MainActivity.kt written to $NEW_DIR"
+
+      - name: Write AndroidManifest.xml (audio_service + cleartext + permissions)
+        run: |
+          cat > android/app/src/main/AndroidManifest.xml << 'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET"/>
               <uses-permission android:name="android.permission.WAKE_LOCK"/>
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
-              '''
-              if 'android.permission.INTERNET' not in content:
-                  content = re.sub(r'(<manifest[^>]*>)', r'\1' + perms, content, count=1)
-              content = content.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
-              content = content.replace(
-                  'android:name=".MainActivity"',
-                  'android:name="com.ryanheise.audioservice.AudioServiceActivity"'
-              )
-              services = '''
-              <service
-                  android:name="com.ryanheise.audioservice.AudioService"
-                  android:foregroundServiceType="mediaPlayback"
-                  android:exported="true">
-                  <intent-filter>
-                      <action android:name="android.media.browse.MediaBrowserService" />
-                  </intent-filter>
-              </service>
-              <receiver
-                  android:name="com.ryanheise.audioservice.MediaButtonReceiver"
-                  android:exported="true">
-                  <intent-filter>
-                      <action android:name="android.intent.action.MEDIA_BUTTON" />
-                  </intent-filter>
-              </receiver>
-              '''
-              if 'com.ryanheise.audioservice.AudioService' not in content:
-                  content = content.replace('</application>', services + '\n</application>')
-              with open(p, 'w') as f:
-                  f.write(content)
-
-          for gf in glob.glob('android/app/build.gradle*'):
-              with open(gf, 'r') as f:
-                  g = f.read()
-              g = g.replace('compileSdk flutter.compileSdkVersion', 'compileSdk = 34')
-              g = g.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 34')
-              g = g.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 34')
-              g = g.replace('targetSdk flutter.targetSdkVersion', 'targetSdk = 34')
-              g = g.replace('targetSdk = flutter.targetSdkVersion', 'targetSdk = 34')
-              g = g.replace('targetSdkVersion flutter.targetSdkVersion', 'targetSdkVersion 34')
-              with open(gf, 'w') as f:
-                  f.write(g)
+              <application
+                  android:label="K-Sound"
+                  android:name="${applicationName}"
+                  android:icon="@mipmap/ic_launcher"
+                  android:usesCleartextTraffic="true">
+                  <activity
+                      android:name="com.ryanheise.audioservice.AudioServiceActivity"
+                      android:exported="true"
+                      android:launchMode="singleTop"
+                      android:taskAffinity=""
+                      android:theme="@style/LaunchTheme"
+                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+                      android:hardwareAccelerated="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <meta-data
+                          android:name="io.flutter.embedding.android.NormalTheme"
+                          android:resource="@style/NormalTheme" />
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <service
+                      android:name="com.ryanheise.audioservice.AudioService"
+                      android:foregroundServiceType="mediaPlayback"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.media.browse.MediaBrowserService" />
+                      </intent-filter>
+                  </service>
+                  <receiver
+                      android:name="com.ryanheise.audioservice.MediaButtonReceiver"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MEDIA_BUTTON" />
+                      </intent-filter>
+                  </receiver>
+                  <meta-data
+                      android:name="flutterEmbedding"
+                      android:value="2" />
+              </application>
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.PROCESS_TEXT"/>
+                      <data android:mimeType="text/plain"/>
+                  </intent>
+                  <intent>
+                      <action android:name="android.intent.action.VIEW" />
+                      <data android:scheme="https" />
+                  </intent>
+                  <intent>
+                      <action android:name="android.intent.action.GET_CONTENT" />
+                      <data android:mimeType="audio/*" />
+                  </intent>
+              </queries>
+          </manifest>
           EOF
+          echo "AndroidManifest.xml written."
+
+      - name: Copy icon.png into all mipmap folders & drop adaptive XMLs
+        run: |
+          for d in android/app/src/main/res/mipmap-*; do
+            if [ -d "$d" ]; then
+              cp icon.png "$d/ic_launcher.png"
+              echo "Copied icon.png -> $d/ic_launcher.png"
+            fi
+          done
+          rm -f android/app/src/main/res/mipmap-anydpi-v26/*.xml
+          rmdir android/app/src/main/res/mipmap-anydpi-v26 2>/dev/null || true
+          ls -la android/app/src/main/res/ | grep mipmap || true
 
       - name: Flutter pub get
         run: flutter pub get
 
-      - name: Build Universal Release APK (arm64 + arm32 + x86_64)
+      - name: Flutter analyze (no-fatal-infos)
+        run: flutter analyze --no-fatal-infos
+
+      - name: Build universal APK (arm, arm64, x64)
         run: flutter build apk --release --target-platform android-arm,android-arm64,android-x64
 
-      - name: Upload APK artifact
+      - name: Rename APK artifact
+        run: |
+          mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/K-Sound-Universal.apk
+          ls -la build/app/outputs/flutter-apk/
+
+      - name: Upload K-Sound-Universal-apk
         uses: actions/upload-artifact@v4
         with:
           name: K-Sound-Universal-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/K-Sound-Universal.apk
           if-no-files-found: error
-# === КОНЕЦ WORKFLOW ===
+// === КОНЕЦ .github/workflows/main.yml ===
